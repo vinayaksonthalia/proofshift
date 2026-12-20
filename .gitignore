@@ -1,0 +1,11 @@
+/node_modules/
+/runs/
+/.tirion-local/
+/.scannerwork/
+/coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+/.omega/

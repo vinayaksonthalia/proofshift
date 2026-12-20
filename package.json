@@ -1,0 +1,29 @@
+{
+  "name": "proofshift",
+  "version": "1.0.0",
+  "description": "Overnight test strengthening and verified refactoring with Omega and Tirion",
+  "scripts": {
+    "verify:checkpoint": "node scripts/smoke-checkpoint.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vinayaksonthalia/proofshift.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/vinayaksonthalia/proofshift/issues"
+  },
+  "homepage": "https://github.com/vinayaksonthalia/proofshift#readme",
+  "private": true,
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.8.3",
+    "@future-agi/omega-memory": "1.8.3",
+    "@future-agi/omega-sdk": "1.8.3"
+  }
+}
