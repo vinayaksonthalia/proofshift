@@ -1,0 +1,18 @@
+{
+  "id": "ms",
+  "repository": "https://github.com/vercel/ms.git",
+  "revision": "4ff48cec099f0514c3e9bbca18706c9c21122bfb",
+  "install": ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"],
+  "tests": [
+    { "name": "node", "command": ["pnpm", "run", "test:nodejs"] },
+    { "name": "edge", "command": ["pnpm", "run", "test:edge"] }
+  ],
+  "testPaths": ["src/parse.test.ts"],
+  "mutation": {
+    "path": "src/index.ts",
+    "line": 78,
+    "sourceSha256": "e1a602896c1433dcebc88cb0e075733c51ea036533296d4df513e417cf9d387e",
+    "before": "years?|yrs?|y",
+    "after": "years?|yr|y"
+  }
+}
