@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { runTirion } from "../src/worker.ts";
+
+const sentinel = "fixture-credential-must-not-appear";
+const validReceipt = {
+  schema_version: 1,
+  outcome: { status: "completed" },
+  configured_model: "gemma4:12b-mlx",
+  provider: "ollama",
+  session_id: "sess_1234567890abcdef",
+  exit_code: 0,
+  incomplete: false,
+  sandbox_degraded: false,
+  approval_bypass: false,
+  final_text: sentinel,
+  usage: { session: { input_tokens: 120, output_tokens: 40, estimated_usd_micros: 0 } },
+};
+
+function setup(context: TestContext, outcome: unknown = validReceipt, exitCode = 0) {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "falsegreen-worker-test-")));
+  const workspacePath = join(directory, "worktree");
+  const tirionHome = join(directory, "home");
+  const executable = join(directory, "fake-tirion");
+  const prompt = "@Add the year-boundary assertion. Treat $() as plain text.";
+  mkdirSync(workspacePath);
+  mkdirSync(tirionHome, { mode: 0o700 });
+  context.after(() => { rmSync(directory, { recursive: true, force: true }); });
+  writeFileSync(executable, `#!${process.execPath}
+const { readFileSync } = require('node:fs');
+const { argv, cwd, env } = process;
+const expected = ${JSON.stringify({"--cd": workspacePath, "--mode": "build", "--access": "workspace", "--prompt": "-", "--format": "result-json", "--timeout": "5", "--prompt-permission-mode": "fail-on-ask", "--build-provider-profile": "ollama", "--build-base-model": "gemma4:12b-mlx"})};
+const args = argv.slice(2);
+if (Object.entries(expected).some(([option, value]) => args[args.indexOf(option) + 1] !== value) ||
+    !['required', 'external'].includes(args[args.indexOf('--shell-sandbox') + 1]) ||
+    !args.includes('--in-process') || !args.includes('--ephemeral') ||
+    args.includes("--allow-network") || args.includes(${JSON.stringify(prompt)}) ||
+    readFileSync(0, 'utf8') !== ${JSON.stringify(prompt)} ||
+    cwd() !== ${JSON.stringify(workspacePath)} ||
+    env.TIRION_HOME !== ${JSON.stringify(tirionHome)} ||
+    env.TIRION_OFFLINE !== "1" ||
+    env.FALSEGREEN_TEST_CREDENTIAL !== undefined) process.exit(76);
+console.error(${JSON.stringify(sentinel)});
+console.log(${JSON.stringify(typeof outcome === "string" ? outcome : JSON.stringify(outcome))});
+process.exit(${exitCode});
+`, { mode: 0o700 });
+  return { workspacePath, tirionHome, executable, prompt, timeoutSeconds: 5 };
+}
+
+test("supervises local Tirion and returns a transcript-free receipt", async (context) => {
+  const key = "FALSEGREEN_TEST_CREDENTIAL";
+  const original = process.env[key];
+  process.env[key] = sentinel;
+  context.after(() => {
+    if (original === undefined) delete process.env[key];
+    else process.env[key] = original;
+  });
+  const result = await runTirion(setup(context));
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.sessionId, validReceipt.session_id);
+  assert.equal(result.provider, "ollama");
+  assert.equal(result.model, validReceipt.configured_model);
+  assert.equal(result.exitCode, 0);
+  assert.ok(result.durationMs >= 0);
+  assert.ok(!JSON.stringify(result).includes(sentinel));
+});
+
+test("rejects malformed, incomplete, degraded or mismatched successful exits", async (context) => {
+  for (const outcome of [
+    "not a receipt: " + sentinel,
+    { ...validReceipt, provider: "openai" },
+    { ...validReceipt, configured_model: "different-model" },
+    { ...validReceipt, outcome: { status: "cancelled" } },
+    { ...validReceipt, incomplete: { reason: "cancelled" } },
+    { ...validReceipt, sandbox_degraded: true },
+    { ...validReceipt, approval_bypass: true },
+    { ...validReceipt, session_id: sentinel },
+    { ...validReceipt, exit_code: 75 },
+  ]) {
+    const result = await runTirion(setup(context, outcome));
+    assert.equal(result.status, "failed");
+    assert.ok(!JSON.stringify(result).includes(sentinel));
+  }
+});
+
+test("records exit 75 for bounded retry and avoids success with nonzero exit", async (context) => {
+  const result = await runTirion(setup(context, validReceipt, 75));
+  assert.equal(result.status, "failed");
+  assert.equal(result.exitCode, 75);
+  assert.ok(!JSON.stringify(result).includes(sentinel));
+});
+
+test("aborted work is cancelled before spawning", async (context) => {
+  const result = await runTirion({ ...setup(context), signal: AbortSignal.abort() });
+  assert.equal(result.status, "cancelled");
+});
