@@ -27,7 +27,10 @@ const directory = mode ? existingRun : mkdtempSync(resolve(runs, "checkpoint-"))
 const jobId = basename(directory);
 const checkpointFile = resolve(directory, "checkpoint.json");
 const journalFile = resolve(directory, "events.jsonl");
-const record = (event) => appendFileSync(journalFile, JSON.stringify({ jobId, event, pid: process.pid }) + "\n");
+const record = (event) => {
+  const entry = { at: new Date().toISOString(), jobId, event, pid: process.pid };
+  appendFileSync(journalFile, JSON.stringify(entry) + "\n");
+};
 const readCheckpoint = () => JSON.parse(readFileSync(checkpointFile, "utf8"));
 const selectedFinding = "boundary: add a full-year duration assertion";
 
@@ -116,6 +119,7 @@ if (mode) {
   }
   const journal = readFileSync(journalFile, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.ok(journal.every((entry) => entry.jobId === jobId));
+  assert.ok(journal.every((entry) => new Date(entry.at).toISOString() === entry.at));
   assert.deepEqual(journal.map(({ event }) => event), ["triage", "candidate", "candidate", "verify"]);
   assert.deepEqual(journal.map(({ pid }) => pid), [stalled.pid, stalled.pid, resumed.pid, resumed.pid]);
   console.log("Verified SIGKILL, fresh process resume and agent handoff.", directory);
