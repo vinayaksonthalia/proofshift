@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { dateFnsVerification } from '../src/datefns-matrix.ts';
 import { dateFnsCaseKey } from '../src/datefns-probes.ts';
 import { calendarContractAssertions, tokenContractAssertions } from '../src/datefns-followup-probes.ts';
+import { runDateFnsProcess } from '../src/datefns-process.ts';
 import { digest, runGit } from '../src/workflow-store.ts';
 
 const testPath = 'pkgs/core/src/example/test.ts';
@@ -14,6 +16,26 @@ const runnerPath = 'pkgs/core/node_modules/vitest/vitest.mjs';
 const challengerTestName = 'accepts [a+b] (boundary)';
 const before = 'export const includes = offset => offset >= 2;\n';
 
+test('aborting a verification process stops its descendant workers', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'proofshift-datefns-process-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const heartbeat = join(root, 'heartbeat');
+  const worker = `require('node:fs').appendFileSync(${JSON.stringify(heartbeat)}, 'x');`;
+  const program = `require('node:child_process').spawn(process.execPath, [
+    '-e', ${JSON.stringify(worker + 'setInterval(() => {' + worker + '}, 10);')},
+  ], { stdio: 'ignore' }); setInterval(() => {}, 1000);`;
+  const controller = new AbortController();
+  const running = runDateFnsProcess(process.execPath, ['-e', program], root, {}, controller.signal, 10_000);
+  for (let wait = 0; !existsSync(heartbeat) && wait < 100; wait++) await delay(10);
+  assert.ok(existsSync(heartbeat), 'descendant was active');
+  controller.abort();
+  assert.deepEqual(await running, { exitCode: null, timedOut: false });
+  const stopped = readFileSync(heartbeat, 'utf8');
+  await delay(100);
+  assert.equal(readFileSync(heartbeat, 'utf8'), stopped);
+  const timeout = await runDateFnsProcess(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], root, {}, new AbortController().signal, 75);
+  assert.deepEqual(timeout, { exitCode: null, timedOut: true });
+});
 test('holding out a reversed date pair requires a different input', () => {
   const first = `expect(formatDistance(new TZDate(1000, 'UTC'), new TZDate(0, 'UTC'))).toBe("in 1 second");`;
   const reversed = `expect(formatDistance(new TZDate(0, 'UTC'), new TZDate(1000, 'UTC'))).toBe("1 second ago");`;
@@ -54,7 +76,9 @@ test('checks the actual additive test on pristine code in every zone and reuses 
   for (const path of [testPath, runnerPath]) mkdirSync(dirname(join(repositoryPath, path)), { recursive: true });
   writeFileSync(join(repositoryPath, testPath), 'ordinary\n');
   writeFileSync(join(repositoryPath, mutationPath), before);
-  writeFileSync(join(repositoryPath, 'pkgs/core/vitest.config.ts'), 'provider: playwright(),\nbrowser: "chromium"\n');
+  writeFileSync(join(repositoryPath, 'pkgs/core/vitest.config.ts'),
+    'enabled: true,\nprovider: playwright(),\ninstances: [{ browser: "chromium" }],\n' +
+    '// enabled: true,\nprovider: playwright(),\ninstances: [{ browser: "chromium" }],\n');
   writeFileSync(join(repositoryPath, runnerPath), `
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';

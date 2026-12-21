@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { LocalInvestigationItem } from './local-investigation.ts';
@@ -6,6 +5,7 @@ import { verificationEnv } from './verification-runtime.ts';
 import { vitestReporterSource } from './vitest-reporter.ts';
 import { atomicWrite, digest, withScratch } from './workflow-store.ts';
 import { calendarContractAssertions, tokenContractAssertions } from './datefns-followup-probes.ts';
+import { runDateFnsProcess } from './datefns-process.ts';
 
 const hour = 3600;
 const day = 86400;
@@ -387,7 +387,7 @@ type ProbeRun = {
   assertions: AssertionResult[];
 };
 
-function runVitest(cwd: string, file?: string): ProbeRun | undefined {
+async function runVitest(cwd: string, signal: AbortSignal, file?: string): Promise<ProbeRun | undefined> {
   const root = dirname(cwd);
   const reportPath = join(root, 'falsegreen-probe-results.json');
   const reporterPath = join(root, 'falsegreen-probe-reporter.mjs');
@@ -396,18 +396,16 @@ function runVitest(cwd: string, file?: string): ProbeRun | undefined {
   const args = ['node_modules/vitest/vitest.mjs', 'run', '--project', 'main', '--reporter=' + reporterPath];
   if (file) args.push(file, '--testNamePattern', prefix);
   try {
-    const run = spawnSync(process.execPath, args, {
-      cwd: join(cwd, 'pkgs/core'), env: { ...verificationEnv, TZ: 'UTC', VITEST_MAX_WORKERS: '2' },
-      encoding: 'utf8', timeout: 60_000, maxBuffer: 1_000_000,
-    });
-    if (run.error || ![0, 1].includes(run.status ?? -1)) return;
+    const run = await runDateFnsProcess(process.execPath, args, join(cwd, 'pkgs/core'),
+      { ...verificationEnv, TZ: 'UTC', VITEST_MAX_WORKERS: '2' }, signal, 60_000);
+    if (signal.aborted || ![0, 1].includes(run.exitCode ?? -1)) return;
     const info = lstatSync(reportPath, { throwIfNoEntry: false });
     if (!info?.isFile() || info.size > 8_000_000) return;
     const report = JSON.parse(readFileSync(reportPath, 'utf8'));
     if (report.wasInterrupted !== false || report.numRuntimeErrorTestSuites !== 0 || !Array.isArray(report.testResults)) return;
     const assertions: AssertionResult[] = report.testResults.flatMap((suite: { assertionResults: AssertionResult[] }) => suite.assertionResults);
     if (assertions.length !== report.numTotalTests || assertions.filter(test => test.status === 'failed').length !== report.numFailedTests) return;
-    return { exitCode: run.status, total: assertions.length, failed: report.numFailedTests, assertions };
+    return { exitCode: run.exitCode, total: assertions.length, failed: report.numFailedTests, assertions };
   } finally {
     rmSync(reportPath, { force: true });
     rmSync(reporterPath, { force: true });
@@ -432,7 +430,7 @@ function prepareTests(base: string, assertions: string[]) {
 export function dateFnsCaseKey(assertion: string): string {
   const expression = assertion.split(').toBe')[0];
   const dateInputs = [...expression.matchAll(/new (?:TZDate|UTCDate|Date)\(([^,)]+)(?:,[^)]+)?\)/g)]
-    .map(match => match[0]).sort();
+    .map(match => match[0]).toSorted();
   const parsed = expression.match(/\bparse\((["'])(.*?)\1,\s*(["'])(.*?)\3,/);
   if (parsed) {
     const [, , text, , pattern] = parsed;
@@ -443,7 +441,7 @@ export function dateFnsCaseKey(assertion: string): string {
 
 export async function discoverDateFnsWitnesses(
   items: readonly LocalInvestigationItem[], repositoryPath: string, signal: AbortSignal, directory?: string,
-  { variants = false, monthDays = false, calendar = false, tokens = false, readOnly = false } = {},
+  { variants = false, monthDays = false, calendar = false, tokens = false, readOnly = false, retryErrors = false } = {},
 ): Promise<LocalInvestigationItem[]> {
   const pending = items.filter(item => !item.witness.length || !item.heldOut.length);
   if (!pending.length) return [...items];
@@ -479,17 +477,22 @@ export async function discoverDateFnsWitnesses(
     receipt.results[item.candidate.candidateId] = { ...result, at: new Date().toISOString() };
     if (directory) atomicWrite(directory, file, JSON.stringify(receipt, null, 2) + '\n');
   };
-  if (pending.some(item => !receipt.results[item.candidate.candidateId])) {
+  const needsProbe = (item: LocalInvestigationItem) => {
+    const result = receipt.results[item.candidate.candidateId];
+    return !result || (retryErrors && result.status === 'native-error');
+  };
+  if (pending.some(needsProbe)) {
     if (readOnly) throw new Error('Incomplete date-fns screen');
     await withScratch(repositoryPath, target.revision, async cwd => {
       const [executable, ...args] = target.install;
-      const install = spawnSync(executable, args, { cwd, env: verificationEnv, stdio: 'ignore', timeout: 180_000 });
-      if (install.status !== 0 || install.error) throw new Error('Offline date-fns probe installation failed');
+      const install = await runDateFnsProcess(executable, args, cwd, verificationEnv, signal, 180_000);
       if (signal.aborted) return;
-      const native = runVitest(cwd);
+      if (install.exitCode !== 0) throw new Error('Offline date-fns probe installation failed');
+      const native = await runVitest(cwd, signal);
+      if (signal.aborted) return;
       if (!native || native.exitCode !== 0 || native.failed !== 0 || native.total === 0) throw new Error('Pristine date-fns unit suite did not pass');
       for (const [group, assertions] of Object.entries(corpus)) {
-        const candidates = pending.filter(item => groupName(item) === group && !receipt.results[item.candidate.candidateId]);
+        const candidates = pending.filter(item => groupName(item) === group && needsProbe(item));
         if (!candidates.length) continue;
         if (signal.aborted) return;
         if (assertions.length < 2) {
@@ -505,7 +508,8 @@ export async function discoverDateFnsWitnesses(
         const relative = testPath.replace(/^pkgs\/core\//, '');
         writeFileSync(testFile, augmented);
         try {
-          const pristine = runVitest(cwd, relative);
+          const pristine = await runVitest(cwd, signal, relative);
+          if (signal.aborted) return;
           const eligible = new Set(pristine?.assertions.filter(test => test.status === 'passed' && test.title.startsWith(prefix)).map(test => test.title) ?? []);
           if (eligible.size < 2) throw new Error('No independently passing assertions in date-fns probe suite');
           for (const item of candidates) {
@@ -517,8 +521,9 @@ export async function discoverDateFnsWitnesses(
                 source.slice(0, offset).split('\n').length !== mutation.line) throw new Error('Date-fns probe source mismatch');
             writeFileSync(sourcePath, source.slice(0, offset) + mutation.after + source.slice(offset + mutation.before.length));
             try {
-              const mutant = runVitest(cwd, relative);
+              const mutant = await runVitest(cwd, signal, relative);
               if (signal.aborted) return;
+              if (!mutant) { save(item, { status: 'native-error' }); continue; }
               const kills = mutant?.assertions.filter(test => eligible.has(test.title) && assertMatcherFailure(test))
                 .map(test => assertions[Number(test.title.slice(prefix.length))]).filter(Boolean) ?? [];
               const unique = [...new Set(kills)];
@@ -526,7 +531,7 @@ export async function discoverDateFnsWitnesses(
               const heldOut = unique.find(assertion => dateFnsCaseKey(assertion) !== dateFnsCaseKey(witness));
               if (!heldOut) { save(item, { status: 'no-distinct-witness', probeKills: unique.length }); continue; }
               writeFileSync(testFile, base);
-              const unchanged = runVitest(cwd);
+              const unchanged = await runVitest(cwd, signal);
               if (signal.aborted) return;
               const status = statusFor(unchanged);
               if (status === 'witnesses' && unchanged?.total === native.total) {

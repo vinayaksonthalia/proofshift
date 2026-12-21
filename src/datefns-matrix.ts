@@ -1,4 +1,3 @@
-import { spawn, spawnSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,6 +6,7 @@ import { verifyMutation, type MutationTarget, type SuiteResult } from './mutatio
 import { verificationEnv } from './verification-runtime.ts';
 import { vitestReporterSource } from './vitest-reporter.ts';
 import { atomicWrite, digest, runGit, withScratch } from './workflow-store.ts';
+import { runDateFnsProcess } from './datefns-process.ts';
 
 type ZoneResult = {
   zone: string;
@@ -34,11 +34,11 @@ function installBrowserEnvironment(cwd: string) {
   const core = join(cwd, 'pkgs/core');
   const config = join(core, 'vitest.config.ts');
   const source = readFileSync(config, 'utf8');
-  const anchor = 'provider: playwright(),';
-  if (!source.includes(anchor) || source.indexOf(anchor) !== source.lastIndexOf(anchor) || !source.includes('browser: "chromium"')) {
+  const anchor = /(^\s*enabled: true,\r?\n[ \t]*)provider: playwright\(\),([ \t]*\r?\n[ \t]*instances: \[\{ browser: "chromium" \}\],)/gm;
+  if ([...source.matchAll(anchor)].length !== 1) {
     throw new Error('Pinned browser project config mismatch');
   }
-  writeFileSync(config, source.replace(anchor, 'provider: playwright({ contextOptions: { timezoneId: process.env.VITE_FALSEGREEN_BROWSER_ZONE } }),'));
+  writeFileSync(config, source.replace(anchor, '$1provider: playwright({ contextOptions: { timezoneId: process.env.VITE_FALSEGREEN_BROWSER_ZONE } }),$2'));
   const sentinel = join(core, browserSentinelPath);
   if (lstatSync(sentinel, { throwIfNoEntry: false })) throw new Error('Browser environment sentinel already exists');
   mkdirSync(dirname(sentinel), { recursive: true });
@@ -80,12 +80,10 @@ function loadMatrix(directory: string, file: string, identity: string, zones: re
   return receipt;
 }
 
-function install(cwd: string, target: MutationTarget) {
+async function install(cwd: string, target: MutationTarget, signal: AbortSignal) {
   const [executable, ...args] = target.install;
-  const result = spawnSync(executable, args, {
-    cwd, env: verificationEnv, timeout: 180_000, stdio: 'ignore',
-  });
-  if (result.status !== 0 || result.error) throw new Error('Offline date-fns dependency installation failed');
+  const result = await runDateFnsProcess(executable, args, cwd, verificationEnv, signal, 180_000);
+  if (!signal.aborted && result.exitCode !== 0) throw new Error('Offline date-fns dependency installation failed');
 }
 
 async function runZone(cwd: string, zone: string, index: number, signal: AbortSignal, focus?: Focus, browser = false): Promise<ZoneResult> {
@@ -99,29 +97,12 @@ async function runZone(cwd: string, zone: string, index: number, signal: AbortSi
   };
   try {
     if (signal.aborted) return result;
-    const child = spawn(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--project', browser ? browserProject : 'main',
-      '--reporter=' + reporter, ...focusedArguments(focus, browser)], {
-      cwd: join(cwd, 'pkgs/core'), env: { ...verificationEnv, TZ: zone, VITEST_MAX_WORKERS: '1',
-        ...(browser ? { VITE_FALSEGREEN_BROWSER_ZONE: zone, PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' } : {}),
-      },
-      stdio: 'ignore', detached: true,
-    });
-    const stop = () => {
-      if (!child.pid) return;
-      try { process.kill(-child.pid, 'SIGKILL'); } catch { /* exited */ }
-    };
-    const timeout = setTimeout(stop, browser ? 300_000 : 90_000);
-    signal.addEventListener('abort', stop, { once: true });
-    if (signal.aborted) stop();
-    try {
-      result.exitCode = await new Promise<number | null>(resolve => {
-        child.once('error', () => resolve(null));
-        child.once('close', code => resolve(code));
-      });
-    } finally {
-      clearTimeout(timeout);
-      signal.removeEventListener('abort', stop);
-    }
+    const { exitCode } = await runDateFnsProcess(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--project', browser ? browserProject : 'main',
+      '--reporter=' + reporter, ...focusedArguments(focus, browser)],
+    join(cwd, 'pkgs/core'), { ...verificationEnv, TZ: zone, VITEST_MAX_WORKERS: '1',
+      ...(browser ? { VITE_FALSEGREEN_BROWSER_ZONE: zone, PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' } : {}),
+    }, signal, browser ? 300_000 : 90_000);
+    result.exitCode = exitCode;
     const info = lstatSync(report, { throwIfNoEntry: false });
     if (signal.aborted || !info?.isFile() || info.size > 8_000_000) return result;
     const data = JSON.parse(readFileSync(report, 'utf8'));
@@ -198,7 +179,8 @@ async function matrix(options: {
   const completed = new Set(receipt.results.map(item => item.zone));
   const pending = zones.filter(zone => !completed.has(zone));
   await withScratch(repositoryPath, target.revision, async cwd => {
-    install(cwd, target);
+    await install(cwd, target, signal);
+    if (signal.aborted) return;
     if (browser) installBrowserEnvironment(cwd);
     if (focus) runGit(cwd, ['apply', '--recount', '-'], focus.patch);
     if (baseline) {
