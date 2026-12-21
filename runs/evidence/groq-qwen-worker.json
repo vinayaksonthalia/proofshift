@@ -1,0 +1,228 @@
+{
+  "notes": "Scoped Groq free plan verified with independent model rate-limit headers. Worker local cost estimate is not billed cost. Direct Tirion adapter validation uses a real pinned ms survivor and separate native replays; no Omega acceptance or candidate PR is claimed.",
+  "capturedAt": "2026-12-21T21:45:24.816Z",
+  "target": "vercel/ms",
+  "candidateId": "drop-seconds",
+  "revision": "4ff48cec099f0514c3e9bbca18706c9c21122bfb",
+  "worker": {
+    "status": "succeeded",
+    "durationMs": 1723,
+    "omegaSessionId": "subagent_session_43d00f37-7dd4-4a97-b4fc-7b2786068899",
+    "exitCode": 0,
+    "sandbox": "omega-confined",
+    "sessionId": "sess_aeae4c29601687af",
+    "provider": "groq",
+    "model": "qwen/qwen3.8-27b",
+    "inputTokens": 5535,
+    "outputTokens": 14,
+    "estimatedUsdMicros": 4484,
+    "authoredTest": "json-proposal-v1"
+  },
+  "patch": "diff --git a/src/parse.test.ts b/src/parse.test.ts\nindex 9182411..da4bb95 100644\n--- a/src/parse.test.ts\n+++ b/src/parse.test.ts\n@@ -206,3 +206,7 @@ describe('parse(invalid inputs)', () => {\n     }).toThrow();\n   });\n });\n+\n+it(\"covers ms contract: drop-seconds\", () => {\n+  expect(parse(\"6 seconds\")).toBe(6000);\n+});\n",
+  "mutation": {
+    "verdict": "killed",
+    "phaseResults": {
+      "baseline": [
+        {
+          "name": "node",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        },
+        {
+          "name": "edge",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        }
+      ],
+      "mutant": [
+        {
+          "name": "node",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        },
+        {
+          "name": "edge",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        }
+      ],
+      "challenged": [
+        {
+          "name": "node",
+          "status": "assertion-failure",
+          "totalTests": 168,
+          "failedTests": 1,
+          "failedTestNames": [
+            "covers ms contract: drop-seconds"
+          ]
+        },
+        {
+          "name": "edge",
+          "status": "assertion-failure",
+          "totalTests": 168,
+          "failedTests": 1,
+          "failedTestNames": [
+            "covers ms contract: drop-seconds"
+          ]
+        }
+      ],
+      "restored": [
+        {
+          "name": "node",
+          "status": "passed",
+          "totalTests": 168,
+          "failedTests": 0
+        },
+        {
+          "name": "edge",
+          "status": "passed",
+          "totalTests": 168,
+          "failedTests": 0
+        }
+      ]
+    }
+  },
+  "heldOut": {
+    "verdict": "killed",
+    "phaseResults": {
+      "baseline": [
+        {
+          "name": "node",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        },
+        {
+          "name": "edge",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        }
+      ],
+      "mutant": [
+        {
+          "name": "node",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        },
+        {
+          "name": "edge",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        }
+      ],
+      "challenged": [
+        {
+          "name": "node",
+          "status": "assertion-failure",
+          "totalTests": 168,
+          "failedTests": 1,
+          "failedTestNames": [
+            "independent ms contract: drop-seconds"
+          ]
+        },
+        {
+          "name": "edge",
+          "status": "assertion-failure",
+          "totalTests": 168,
+          "failedTests": 1,
+          "failedTestNames": [
+            "independent ms contract: drop-seconds"
+          ]
+        }
+      ],
+      "restored": [
+        {
+          "name": "node",
+          "status": "passed",
+          "totalTests": 168,
+          "failedTests": 0
+        },
+        {
+          "name": "edge",
+          "status": "passed",
+          "totalTests": 168,
+          "failedTests": 0
+        }
+      ]
+    }
+  },
+  "replay": {
+    "verdict": "killed",
+    "phaseResults": {
+      "baseline": [
+        {
+          "name": "node",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        },
+        {
+          "name": "edge",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        }
+      ],
+      "mutant": [
+        {
+          "name": "node",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        },
+        {
+          "name": "edge",
+          "status": "passed",
+          "totalTests": 167,
+          "failedTests": 0
+        }
+      ],
+      "challenged": [
+        {
+          "name": "node",
+          "status": "assertion-failure",
+          "totalTests": 168,
+          "failedTests": 1,
+          "failedTestNames": [
+            "covers ms contract: drop-seconds"
+          ]
+        },
+        {
+          "name": "edge",
+          "status": "assertion-failure",
+          "totalTests": 168,
+          "failedTests": 1,
+          "failedTestNames": [
+            "covers ms contract: drop-seconds"
+          ]
+        }
+      ],
+      "restored": [
+        {
+          "name": "node",
+          "status": "passed",
+          "totalTests": 168,
+          "failedTests": 0
+        },
+        {
+          "name": "edge",
+          "status": "passed",
+          "totalTests": 168,
+          "failedTests": 0
+        }
+      ]
+    }
+  },
+  "freePlanLimits": {
+    "requestsPerDay": 100,
+    "requestsRemainingBeforeWorker": 99,
+    "tokensPerMinute": 8000
+  }
+}
