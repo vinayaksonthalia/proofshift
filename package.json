@@ -1,9 +1,12 @@
 {
-  "name": "proofshift",
+  "name": "falsegreen",
   "version": "1.0.0",
   "description": "Overnight test strengthening and verified refactoring with Omega and Tirion",
   "scripts": {
-    "verify:checkpoint": "node scripts/smoke-checkpoint.mjs"
+    "verify:checkpoint": "node scripts/smoke-checkpoint.mjs",
+    "demo:plug-test": "node --env-file-if-exists=.env src/plug-test.ts",
+    "test": "node --test test/*.test.ts",
+    "investigate": "node --env-file-if-exists=.env src/cli.ts"
   },
   "repository": {
     "type": "git",
