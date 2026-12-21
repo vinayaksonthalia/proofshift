@@ -1,3 +1,6 @@
+import type { CampaignCandidate, CampaignEntry, CampaignState } from './campaign.ts';
+import type { Checkpoint } from './workflow-store.ts';
+
 export interface MorningReportInput {
   checkpoint: unknown;
   target?: unknown;
@@ -454,7 +457,7 @@ tbody th{font-weight:600;white-space:nowrap}
 }
 `;
 
-export function renderMorningReport(input: MorningReportInput): string {
+function renderCandidateBody(input: MorningReportInput, prefix = '') {
   const cp = isRecord(input.checkpoint) ? input.checkpoint : null;
 
   // Header facts (all read defensively; missing -> Not recorded).
@@ -603,21 +606,10 @@ export function renderMorningReport(input: MorningReportInput): string {
   const mark = input.preview === true
     ? '<span class="preview-label">Local preflight preview · Not an overnight run</span>' : '';
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>FalseGreen Morning Report</title>
-<style>${CSS}</style>
-</head>
-<body>
-<main class="page">
-<header>
-  <p class="kicker"><strong>FalseGreen</strong> / Morning report</p>
+  const body = `<header>
+  ${prefix ? '' : '<p class="kicker"><strong>FalseGreen</strong> / Morning report</p>'}
   ${mark}
-  <h1>What did your passing tests miss?</h1>
+  ${prefix ? '' : '<h1>What did your passing tests miss?</h1>'}
   <p class="verdict">${esc(verdictLabel)}</p>
   ${subtitle ? `<p class="verdict-note">${subtitle}</p>` : ''}
   ${suiteStrip ? `<dl class="suite-strip">${suiteStrip}</dl>` : ''}
@@ -632,16 +624,93 @@ export function renderMorningReport(input: MorningReportInput): string {
     <div><strong>Elapsed</strong>${elapsedBetween(startedAt, updatedAt)}</div>
   </div>
 </header>
-${section('finding', 'SonarQube finding', findingsHtml)}
-${section('mutation', 'What the passing tests missed', targetSection(input.target))}
-${section('tests', 'Before and after the challenger', testsHtml + (isRecord(cp?.heldOut) ? `<h3>Held-out assertion</h3>${mutationEvidence(cp.heldOut, 'Held-out assertion')}` : notRecorded('Independent held-out assertion')) + (isRecord(cp?.replay) ? `<h3>Independent challenger replay</h3>${mutationEvidence(cp.replay, 'Independent challenger replay')}` : ''))}
-${section('refactor', 'Refactor verification', refactorHtml)}
-${section('quality', 'Quality gate and pull request', qualityHtml)}
-${section('rejected', 'Deferred and rejected changes', attemptsHtml)}
-${section('timeline', 'Execution timeline', timelineHtml)}
-${section('recovery', 'Crash recovery', recoverySection(input.recovery ?? cp?.recovery))}
-${section('resources', 'Run costs and resource usage', resourceSection(cp ?? {}))}
+${section(prefix + 'finding', 'SonarQube finding', findingsHtml)}
+${section(prefix + 'mutation', 'What the passing tests missed', targetSection(input.target))}
+${section(prefix + 'tests', 'Before and after the challenger', testsHtml + (isRecord(cp?.heldOut) ? `<h3>Held-out assertion</h3>${mutationEvidence(cp.heldOut, 'Held-out assertion')}` : notRecorded('Independent held-out assertion')) + (isRecord(cp?.replay) ? `<h3>Independent challenger replay</h3>${mutationEvidence(cp.replay, 'Independent challenger replay')}` : ''))}
+${section(prefix + 'refactor', 'Refactor verification', refactorHtml)}
+${section(prefix + 'quality', 'Quality gate and pull request', qualityHtml)}
+${section(prefix + 'rejected', 'Deferred and rejected changes', attemptsHtml)}
+${section(prefix + 'timeline', 'Execution timeline', timelineHtml)}
+${section(prefix + 'recovery', 'Crash recovery', recoverySection(input.recovery ?? cp?.recovery))}
+${section(prefix + 'resources', 'Run costs and resource usage', resourceSection(cp ?? {}))}
+`;
+  return { body, verdictLabel, unsupportedOutcome };
+}
+
+function reportDocument(title: string, style: string, body: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>${esc(title)}</title>
+<style>${CSS}${style}</style>
+</head>
+<body>
+<main class="page">
+${body}
 </main>
 </body>
 </html>`;
+}
+
+
+export function renderMorningReport(input: MorningReportInput): string {
+  return reportDocument('FalseGreen Morning Report', '', renderCandidateBody(input).body);
+}
+
+export function renderCampaignReport(
+  state: CampaignState,
+  readChild: (entry: CampaignEntry) => Checkpoint | undefined,
+  resolveTarget?: (candidate: CampaignCandidate) => unknown,
+): string {
+  const counts = new Map<string, number>();
+  const candidates = state.entries.map((entry, index) => {
+    const checkpoint = readChild(entry);
+    const { candidate, status } = entry;
+    const detail = checkpoint && renderCandidateBody({
+      checkpoint, target: resolveTarget?.(candidate),
+    }, `candidate-${index + 1}-`);
+    const label = status === 'done' ? (detail?.verdictLabel ?? MISSING) : status;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+    return `<details class="campaign-candidate">
+      <summary><strong>${esc(candidate.candidateId)}</strong> <span>${esc(candidate.targetId)}</span>
+      <span class="campaign-status">${esc(label)}</span></summary>
+      <div class="campaign-body">
+        <p>${entry.attempts} launches · <code>${esc(candidate.revision)}</code>${entry.reason ? ' · ' + esc(entry.reason) : ''}</p>
+        ${detail?.body ?? notRecorded('Candidate checkpoint')}
+      </div>
+    </details>`;
+  }).join('\n');
+  const totals = [...counts].map(([label, count]) =>
+    `<div><dt>${esc(label)}</dt><dd>${count}</dd></div>`).join('');
+  const timeline = state.events.map(event =>
+    `<li>${fmtDate(event.at)} <span>${escText(event.event)}${event.candidateId ? ' · ' + escText(event.candidateId) : ''}</span>
+    <span class="dim">PID ${fmtNum(event.pid)}</span></li>`).join('');
+  return reportDocument('FalseGreen Campaign Morning Report', `
+    .campaign-candidate{border:1px solid var(--rule);margin:.65rem 0;background:#fffdf7}
+    .campaign-candidate>summary{padding:.8rem 1rem;cursor:pointer;overflow-wrap:anywhere}
+    .campaign-candidate>summary span{color:var(--dim);margin-inline-start:.5rem}
+    .campaign-candidate>summary .campaign-status{font-weight:600;color:var(--ink)}
+    .campaign-body{padding:0 1rem 1rem}
+    .campaign-body>p code{overflow-wrap:anywhere}
+    .campaign-totals{display:flex;flex-wrap:wrap;gap:.6rem;margin:1.5rem 0}
+    .campaign-totals div{border:1px solid var(--rule);padding:.45rem .9rem;min-width:8rem}
+    .campaign-totals dt{text-transform:capitalize;color:var(--dim)}
+    .campaign-totals dd{margin:0;font:600 2rem Georgia,serif}
+    @media(max-width:520px){.campaign-candidate>summary .campaign-status{display:block;margin-inline-start:0}}
+  `, `
+    <header>
+      <p class="kicker"><strong>FalseGreen</strong> / Campaign morning report</p>
+      <h1>What did your passing tests miss?</h1>
+      <p class="verdict-note">${state.entries.length} planned candidates · ${elapsedBetween(state.startedAt, state.updatedAt)} wall-clock span</p>
+      <p>${fmtDate(state.startedAt)} to ${fmtDate(state.updatedAt)}</p>
+      <dl class="campaign-totals">${totals}</dl>
+    </header>
+    <section aria-labelledby="candidates"><h2 id="candidates">Candidate evidence</h2>${candidates}</section>
+    <details class="section"><summary><h2>Campaign activity</h2></summary>
+      <div class="section-body"><ul class="timeline">${timeline}</ul></div>
+    </details>
+  `);
 }

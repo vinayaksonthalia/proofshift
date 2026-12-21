@@ -16,7 +16,6 @@ export function dateCandidateHooks(candidate: DateInvestigationCandidate) {
       const patchPaths = candidate.target.testPaths;
       const file = join(workspacePath, patchPaths[0]);
       const base = readFileSync(file, 'utf8');
-      const lines = base.trimEnd().split('\n');
       const asyncKeyword = candidate.witness.some(line => line.includes('await ')) ? 'async ' : '';
       const title = candidate.challengerTestName;
       const testBlock = [
@@ -25,13 +24,10 @@ export function dateCandidateHooks(candidate: DateInvestigationCandidate) {
         '});',
       ];
       const prompt = [
-        'Return one git unified diff appending this exact Vitest block to ' + patchPaths[0] + '.',
-        'Use the existing final line as hunk context at line ' + lines.length + '.',
-        'Keep all existing lines and other files unchanged.',
-        'Existing final line: ' + lines.at(-1),
+        'Return only the following top-level Vitest block with these exact lines.',
         ...testBlock,
       ].join('\n');
-      const worker = await runTirion({ ...options, workspacePath, patchPaths, prompt });
+      const worker = await runTirion({ ...options, workspacePath, prompt, testBlock: { path: patchPaths[0], lines: testBlock } });
       if (worker.status !== 'succeeded') return { worker, accepted: false };
       const changed = readFileSync(file, 'utf8');
       if (!changed.startsWith(base)) return { worker, accepted: false };

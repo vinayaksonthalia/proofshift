@@ -6,7 +6,8 @@
     "verify:checkpoint": "node scripts/smoke-checkpoint.mjs",
     "demo:plug-test": "node --env-file-if-exists=.env src/plug-test.ts",
     "test": "node --test test/*.test.ts",
-    "investigate": "node --env-file-if-exists=.env src/cli.ts"
+    "investigate": "node --env-file-if-exists=.env src/cli.ts",
+    "campaign": "node --env-file-if-exists=.env src/campaign-cli.ts"
   },
   "repository": {
     "type": "git",
