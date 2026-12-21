@@ -1,15 +1,16 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { gitExecutable, verificationCommand, verificationDirectory, verificationEnv } from './verification-runtime.ts';
+import { vitestReporterSource } from './vitest-reporter.ts';
 
 export type MutationTarget = {
   id: string;
   repository: string;
   revision: string;
   install: string[];
-  tests: { name: string; command: string[] }[];
+  tests: { name: string; command: string[]; runner?: 'jest' | 'vitest' }[];
   testPaths: string[];
   mutation: { path: string; line: number; sourceSha256: string; before: string; after: string };
 };
@@ -21,6 +22,7 @@ export type SuiteResult = {
   elapsedMs: number;
   totalTests: number;
   failedTests: number;
+  skippedTests?: number;
   failedTestNames?: string[];
 };
 export type MutationEvidence = {
@@ -117,13 +119,17 @@ function withCheckout<T>({repositoryPath, target}: Request, callback: (cwd: stri
     if (cleanup && cleanup.status !== 0) throw new Error('Could not remove temporary checkout');
   }
 }
-type TestIdentity = {title: string; fullName: string};
+type TestIdentity = {title: string; fullName: string; file: string; skipped: boolean};
 type TestNames = Map<SuiteResult, TestIdentity[]>;
 function runSuites(cwd: string, root: string, target: MutationTarget, names: TestNames, focusedName?: string): SuiteResult[] {
   return target.tests.map((suite, index) => {
     const reportPath = join(root, `report-${index}.json`);
     rmSync(reportPath, {force: true});
-    const command = [...suite.command, '--json', '--outputFile=' + reportPath];
+    const vitest = suite.runner === 'vitest';
+    const reporterPath = join(root, 'vitest-reporter-' + index + '.mjs');
+    if (vitest) writeFileSync(reporterPath, vitestReporterSource(reportPath), {mode: 0o600});
+    const command = [...suite.command, ...(vitest
+      ? ['--reporter=' + reporterPath] : ['--json', '--outputFile=' + reportPath])];
     const start = performance.now();
     const result = run(cwd, command);
     const summary: SuiteResult = {
@@ -131,7 +137,9 @@ function runSuites(cwd: string, root: string, target: MutationTarget, names: Tes
       elapsedMs: Math.round(performance.now() - start), totalTests: 0, failedTests: 0,
     };
     try {
-      if (result.error || lstatSync(reportPath).size > 8 * 1024 * 1024) return summary;
+      if (result.error) return summary;
+      const reportInfo = lstatSync(reportPath);
+      if (!reportInfo.isFile() || reportInfo.size > 8 * 1024 * 1024) return summary;
       const report = JSON.parse(readFileSync(reportPath, 'utf8'));
       const counts = [
         report.numTotalTests, report.numPassedTests, report.numFailedTests,
@@ -141,17 +149,25 @@ function runSuites(cwd: string, root: string, target: MutationTarget, names: Tes
       if (counts.some(value => !Number.isSafeInteger(value) || value < 0)) return summary;
       summary.totalTests = report.numTotalTests;
       summary.failedTests = report.numFailedTests;
+      if (vitest) summary.skippedTests = report.numPendingTests;
       if (report.wasInterrupted !== false || report.numRuntimeErrorTestSuites !== 0 ||
           report.numTotalTestSuites < 1 || report.numTotalTests < 1 ||
-          report.numPendingTests !== 0 || report.numTodoTests !== 0 ||
-          report.numPassedTests + report.numFailedTests !== report.numTotalTests ||
+          (!vitest && report.numPendingTests !== 0) || report.numTodoTests !== 0 ||
+          report.numPassedTests < 1 ||
+          report.numPassedTests + report.numFailedTests + report.numPendingTests !== report.numTotalTests ||
           report.numPassedTestSuites + report.numFailedTestSuites !== report.numTotalTestSuites ||
           !Array.isArray(report.testResults) || report.testResults.length !== report.numTotalTestSuites) return summary;
-      const assertions = report.testResults.flatMap(suite => suite.assertionResults);
+      const assertions = report.testResults.flatMap(suite => {
+        const file = typeof suite.name === 'string' ? relative(cwd, resolve(cwd, suite.name)) : '';
+        return suite.assertionResults.map(assertion => ({...assertion, file}));
+      });
+      const allowed = vitest ? ['passed', 'failed', 'skipped'] : ['passed', 'failed'];
       if (assertions.length !== report.numTotalTests ||
-          assertions.some(assertion => (assertion?.status !== 'passed' && assertion?.status !== 'failed') ||
-            typeof assertion.title !== 'string' || typeof assertion.fullName !== 'string')) return summary;
-      names.set(summary, assertions.map(({title, fullName}) => ({title, fullName})));
+          assertions.some(assertion => !allowed.includes(assertion.status) ||
+            typeof assertion.title !== 'string' || typeof assertion.fullName !== 'string') ||
+          assertions.filter(assertion => assertion.status === 'skipped').length !== report.numPendingTests) return summary;
+      names.set(summary, assertions.map(({title, fullName, file, status}) =>
+        ({title, fullName, file, skipped: status === 'skipped'})));
       const failed = assertions.filter(assertion => assertion.status === 'failed');
       if (failed.length !== report.numFailedTests) return summary;
       if (result.status === 0 && report.success === true && !failed.length && report.numFailedTestSuites === 0) {
@@ -178,13 +194,14 @@ function retainsTests(names: TestNames, previous: SuiteResult[], current: SuiteR
     const before = names.get(suite);
     const after = names.get(current[index]);
     if (!before || !after) return false;
-    const remaining = after.map(test => test.fullName);
+    const key = (test: TestIdentity) => JSON.stringify([test.file, test.fullName, test.skipped]);
+    const remaining = after.map(key);
     for (const test of before) {
-      const index = remaining.indexOf(test.fullName);
+      const index = remaining.indexOf(key(test));
       if (index < 0) return false;
       remaining.splice(index, 1);
     }
-    return true;
+    return before.filter(test => test.skipped).length === after.filter(test => test.skipped).length;
   });
 }
 function sameTests(names: TestNames, previous: SuiteResult[], current: SuiteResult[]) {
@@ -233,7 +250,7 @@ export async function verifyMutation(request: Request & { challengerPatch?: stri
       } else {
         if (phases.challenged.some(suite => suite.status !== 'assertion-failure') ||
             !challengerTestName || !addsFocusedTest(names, phases.baseline, phases.challenged, challengerTestName) ||
-            !sameTests(names, phases.challenged, phases.restored)) throw new Error('Challenger did not demonstrate a new matcher failure in both suites');
+            !sameTests(names, phases.challenged, phases.restored)) throw new Error('Challenger did not demonstrate a new matcher failure in configured suites');
         evidence.verdict = 'killed';
       }
     });

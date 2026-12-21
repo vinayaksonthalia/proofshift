@@ -1,0 +1,17 @@
+{
+  "id": "date-and-time",
+  "repository": "https://github.com/knowledgecode/date-and-time.git",
+  "revision": "e991f0cc06bd24da41227cd1859edcb8b92f2f42",
+  "install": ["npm", "ci", "--ignore-scripts"],
+  "tests": [
+    { "name": "vitest", "command": ["npm", "run", "test", "--"], "runner": "vitest" }
+  ],
+  "testPaths": ["tests/isValid.spec.ts"],
+  "mutation": {
+    "path": "src/isValid.ts",
+    "line": 68,
+    "sourceSha256": "eca5750b6cc77eacb32332f02e32ac497b0265947c692d5ff56ba1b7418f722a",
+    "before": "range(pr.S ?? base.S, 0, 999)",
+    "after": "range(pr.S ?? base.S, 0, 1000)"
+  }
+}

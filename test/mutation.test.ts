@@ -175,3 +175,53 @@ test('a matcher failure in an unexpected test is blocked', async t => {
   });
   assert.equal(result.verdict, 'blocked');
 });
+
+test('Vitest preserves pre-existing skips and rejects a runtime error during a challenger assertion', async t => {
+  const {repositoryPath, target, git} = fixture();
+  t.after(() => rmSync(repositoryPath, {recursive: true, force: true}));
+  writeFileSync(join(repositoryPath, 'fake-vitest.mjs'), `
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { high } from './candidate.mjs';
+const file = process.argv.find(arg => arg.startsWith('--reporter=')).slice('--reporter='.length);
+const { default: Reporter } = await import(pathToFileURL(file));
+const challenged = readFileSync('challenge.txt','utf8').includes('boundary');
+const failed = challenged && !high(2);
+const state = failed ? 'failed' : 'passed';
+const makeTest = (name, result) => ({name, fullName: name, result: () => result});
+const tests = [
+  makeTest('supports ordinary values', {state: 'passed'}),
+  makeTest('known skip', {state: challenged && process.argv.includes('changed-skip') ? 'passed' : 'skipped'}),
+];
+if (challenged) tests.push(makeTest('includes the boundary', {
+  state,
+  errors: failed ? [{name:'AssertionError',showDiff:true,actual:false,expected:true}] : [],
+}));
+const modules = [{
+  relativeModuleId:'challenge.txt', state:()=>state, errors:()=>[],
+  children:{allTests:()=>tests, allSuites:()=>[]},
+}];
+new Reporter().onTestRunEnd(modules, failed && process.argv.includes('runtime-error') ? [new Error('runtime error')] : [], state);
+process.exitCode = Number(failed);
+`);
+  git('add', 'fake-vitest.mjs');
+  git('-c', 'user.name=ProofShift Test', '-c', 'user.email=tests@example.test',
+    '-c', 'core.hooksPath=/dev/null', 'commit', '--quiet', '-m', 'vitest fixture');
+  target.revision = git('rev-parse', 'HEAD');
+  target.tests = [{name: 'vitest', command: [process.execPath, 'fake-vitest.mjs'], runner: 'vitest'}];
+  const request = {repositoryPath, target, challengerPatch, challengerTestName};
+  const valid = await verifyMutation(request);
+  assert.equal(valid.verdict, 'killed', valid.reason);
+  assert.equal(valid.phaseResults.challenged?.[0].skippedTests, 1);
+  assert.deepEqual(valid.phaseResults.challenged?.[0].failedTestNames, [challengerTestName]);
+
+  target.tests[0].command.push('runtime-error');
+  const runtime = await verifyMutation(request);
+  assert.equal(runtime.verdict, 'blocked');
+  assert.equal(runtime.phaseResults.challenged?.[0].status, 'error');
+
+  target.tests[0].command.pop();
+  target.tests[0].command.push('changed-skip');
+  const changedSkip = await verifyMutation(request);
+  assert.equal(changedSkip.verdict, 'blocked');
+});

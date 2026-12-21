@@ -29,6 +29,17 @@ export function verificationDirectory(prefix: string, repository?: string): stri
 
 export function verificationCommand(command: string[]): string[] {
   if (command[0].startsWith('/')) return command;
+  if (command[0] === 'npm') {
+    for (const path of ['/usr/local/bin/npm', '/opt/homebrew/bin/npm', '/usr/bin/npm']) {
+      try {
+        accessSync(path, constants.X_OK);
+        return [path, ...command.slice(1)];
+      } catch {
+        continue;
+      }
+    }
+    throw new Error('An npm executable is required');
+  }
   if (command[0] !== 'pnpm') throw new Error('Verification requires an absolute executable');
   for (const path of ['/usr/local/bin/pnpm', '/opt/homebrew/bin/pnpm', '/usr/bin/pnpm',
     '/usr/local/bin/corepack', '/opt/homebrew/bin/corepack', '/usr/bin/corepack']) {
