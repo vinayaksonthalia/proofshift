@@ -4,6 +4,7 @@ import { buildDateTestPatch } from './date-investigation.ts';
 import { verifyMutation, type MutationEvidence, type MutationTarget } from './mutation.ts';
 import { workerRouteForAttempt, type TirionRoute } from './worker.ts';
 import { dateChallengerContext, runDateChallenger } from './workflow-date.ts';
+import { investigatorSource, summarizeMutation } from './agent-evidence.ts';
 import { capturePatch, digest, openRun, runGit, withScratch } from './workflow-store.ts';
 
 export type LocalFinding = {
@@ -33,27 +34,6 @@ export type LocalVerification = (
   request: Parameters<typeof verifyMutation>[0],
   context: { runDir: string; phase: 'survivor' | 'challenger' | 'holdout' | 'replay'; signal: AbortSignal },
 ) => Promise<MutationEvidence>;
-
-function summarizeMutation(evidence: MutationEvidence | undefined) {
-  if (!evidence) return;
-  return {
-    targetId: evidence.targetId, revision: evidence.revision, verdict: evidence.verdict, reason: evidence.reason,
-    phaseResults: Object.fromEntries(Object.entries(evidence.phaseResults).map(([phase, results]) => [phase, {
-      suites: results.length,
-      passed: results.filter(suite => suite.status === 'passed').length,
-      assertionFailures: results.filter(suite => suite.status === 'assertion-failure').length,
-      errors: results.filter(suite => suite.status === 'error').length,
-      totalTests: results.reduce((count, suite) => count + suite.totalTests, 0),
-      failedTests: results.reduce((count, suite) => count + suite.failedTests, 0),
-      skippedTests: results.reduce((count, suite) => count + (suite.skippedTests ?? 0), 0),
-      suiteElapsedMs: results.reduce((ms, suite) => ms + suite.elapsedMs, 0),
-      failures: results.filter(suite => suite.status !== 'passed').slice(0, 4).map(suite => ({
-        name: suite.name, status: suite.status, failedTestNames: suite.failedTestNames?.slice(0, 4).map(name => name.slice(0, 150)),
-        failedTests: suite.failedTests,
-      })),
-    }])),
-  };
-}
 
 export async function runLocalInvestigation({
   item, repositoryPath, runDir, signal, agents, verify = verifyMutation, configHash, maxAttempts = 3,
@@ -105,8 +85,9 @@ export async function runLocalInvestigation({
           break;
         case 'investigate': {
           if (!witness.length || !heldOut.length) { defer('Local independent contract witnesses are missing.'); break; }
-          const { source, contract, apis } = await withScratch(repositoryPath, target.revision, async workspacePath =>
-            dateChallengerContext(target, workspacePath));
+          const { source, contract, apis } = await withScratch(repositoryPath, target.revision, async workspacePath => ({
+            ...investigatorSource(target, workspacePath), apis: dateChallengerContext(target, workspacePath).apis,
+          }));
           state.investigator = await runEngineer({
             ...agent, role: 'investigator',
             evidence: {
@@ -173,7 +154,7 @@ export async function runLocalInvestigation({
           if (state.replay.verdict !== 'killed') { defer('Local independent replay failed.'); break; }
           state.verifier = await runEngineer({
             ...agent, role: 'verifier',
-            evidence: { localFinding, oracle, mutation: target.mutation, challenger: summarizeMutation(state.challenger.mutation), challengerPatch,
+            evidence: { localFinding, mutation: target.mutation, challenger: summarizeMutation(state.challenger.mutation), challengerPatch,
               replay: summarizeMutation(state.replay), heldOut: summarizeMutation(state.heldOut),
               scope: 'Review local test strength and evidence. Cloud acceptance is tracked separately.' },
           });

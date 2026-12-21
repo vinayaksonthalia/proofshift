@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { runEngineer } from '../src/agents.ts';
+
+const primary = { provider: 'groq' as const, model: 'openai/gpt-oss-120b', apiKey: 'fake-primary-sentinel' };
+const fallback = { provider: 'openrouter' as const, model: 'google/gemma-4-31b-it:free', apiKey: 'fake-fallback-sentinel' };
+const facts = { revision: 'a'.repeat(40), finding: { rule: 'S1541' }, experimentVerdict: 'survived', mutation: { before: 'a < b', after: 'a <= b' } };
+const source = { source: 'src-distinct-source-context', contract: 'src-public-contract' };
+const evidenceSections = { source, execution: { summary: 'execution-only-context' }, finding: { issue: 'finding-only-context' } };
+
+type Request = { url: string; body: Record<string, unknown> };
+type ResponsePlan = { text: string } | { status: number };
+function fixture(context: TestContext, responses: ResponsePlan[]) {
+  const runDir = mkdtempSync(join(tmpdir(), 'falsegreen-agents-test-'));
+  context.after(() => rmSync(runDir, { recursive: true, force: true }));
+  const requests: Request[] = [];
+  const fetch: typeof globalThis.fetch = async (resource, init) => {
+    const url = String(resource);
+    const body = JSON.parse(String(init?.body));
+    requests.push({ url, body });
+    const plan = responses.shift();
+    assert.ok(plan, 'unexpected provider request');
+    if ('status' in plan) {
+      return Response.json({ error: { message: 'private-response-sentinel', type: 'provider_error' } }, { status: plan.status });
+    }
+    const model = body.model;
+    const usage = { prompt_tokens: 40, completion_tokens: 12, total_tokens: 52 };
+    if (body.stream) {
+      const chunk = (delta: unknown, finish_reason: string | null) =>
+        'data: ' + JSON.stringify({ id: 'chatcmpl-fixture', object: 'chat.completion.chunk', model, choices: [{ index: 0, delta, finish_reason }], usage }) + '\n\n';
+      return new Response(chunk({ role: 'assistant' }, null) + chunk({ content: plan.text }, null) +
+        chunk({}, 'stop') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+    }
+    return Response.json({ id: 'chatcmpl-fixture', model, choices: [{ index: 0, message: { role: 'assistant', content: plan.text }, finish_reason: 'stop' }], usage });
+  };
+  return { runDir, requests, fetch };
+}
+
+test('a fresh Omega decision consumes only its independently chosen compact evidence', async context => {
+  const { requests, runDir, fetch } = fixture(context, [
+    { text: '{"section":"source"}' },
+    { text: '{"decision":"strengthen","reason":"relevant_survivor"}' },
+  ]);
+  const receipt = await runEngineer({ runDir, fetch, role: 'investigator', route: primary, evidence: facts, evidenceSections });
+  assert.equal(receipt.decision, 'strengthen', JSON.stringify(receipt));
+  assert.deepEqual(receipt.evidenceReads, ['source']);
+  assert.equal(receipt.requestCount, 2);
+  assert.ok(receipt.steps?.every(step => step.runId));
+  assert.notEqual(receipt.steps?.[0].runId, receipt.steps?.[1].runId);
+  assert.ok(!JSON.stringify(requests[0].body).includes(source.source));
+  const decision = JSON.stringify(requests[1].body);
+  assert.ok(decision.includes(source.source));
+  assert.ok(!decision.includes('execution-only-context') && !decision.includes('finding-only-context'));
+  assert.ok(requests.every(({ body }) => !JSON.stringify(body).includes('tool_calls')));
+});
+
+test('provider refusal after selection retries only the decision on an explicit free route', async context => {
+  const { requests, runDir, fetch } = fixture(context, [
+    { text: '{"section":"execution"}' }, { status: 429 },
+    { text: '{"decision":"strengthen","reason":"relevant_survivor"}' },
+  ]);
+  const receipt = await runEngineer({ runDir, fetch, role: 'investigator', route: { ...primary, fallback }, evidence: facts, evidenceSections });
+  assert.equal(receipt.decision, 'strengthen', JSON.stringify(receipt));
+  assert.equal(receipt.requestCount, 3);
+  assert.deepEqual(receipt.evidenceReads, ['execution']);
+  assert.equal(receipt.fallbackFrom?.reason, 'provider_rate_limited');
+  assert.equal(receipt.steps?.[1].httpStatus, 429);
+  assert.ok(requests[2].url.includes('openrouter.ai'));
+  assert.ok(JSON.stringify(requests[2].body).includes('execution-only-context'));
+  assert.ok(!JSON.stringify(receipt).includes('private-response-sentinel'));
+  assert.ok(!JSON.stringify(receipt).includes('fake-fallback-sentinel'));
+});
+
+test('provider request rejection and a legitimate agent deferral do not switch routes', async context => {
+  for (const plan of [
+    [{ text: '{"section":"source"}' }, { status: 400 }],
+    [{ text: '{"section":"source"}' }, { text: '{"decision":"defer","reason":"contract_unclear"}' }],
+  ]) {
+    const { requests, runDir, fetch } = fixture(context, [...plan]);
+    const receipt = await runEngineer({ runDir, fetch, role: 'investigator', route: { ...primary, fallback }, evidence: facts, evidenceSections });
+    assert.equal(receipt.decision, 'defer');
+    assert.equal(receipt.reason, 'status' in plan[1] ? 'provider_request_rejected' : 'contract_unclear');
+    assert.equal(requests.length, 2);
+    assert.equal(receipt.fallbackFrom, undefined);
+  }
+});
+
+test('rejects invalid selection and refuses oversized evidence before a decision request', async context => {
+  const first = fixture(context, [{ text: '{"section":"witness"}' }]);
+  const invalid = await runEngineer({ ...first, role: 'investigator', route: primary, evidence: facts, evidenceSections });
+  assert.equal(invalid.reason, 'invalid_agent_response');
+  assert.deepEqual(invalid.evidenceReads, []);
+  const second = fixture(context, [{ text: '{"section":"source"}' }]);
+  const oversized = await runEngineer({ ...second, role: 'investigator', route: primary, evidence: facts, evidenceSections: { source: 'x'.repeat(7000) } });
+  assert.equal(oversized.reason, 'evidence_limit');
+  assert.equal(oversized.requestCount, 1);
+  assert.deepEqual(oversized.evidenceReads, []);
+});
+
+test('a repeated provider refusal ends within the physical request budget', async context => {
+  const { requests, runDir, fetch } = fixture(context, [
+    { status: 503 }, { text: '{"section":"source"}' }, { status: 429 },
+  ]);
+  const receipt = await runEngineer({ runDir, fetch, role: 'investigator', route: { ...primary, fallback }, evidence: facts, evidenceSections });
+  assert.equal(receipt.decision, 'defer');
+  assert.equal(receipt.reason, 'provider_rate_limited', JSON.stringify(receipt));
+  assert.equal(requests.length, 3);
+  assert.equal(receipt.requestCount, 3);
+  assert.deepEqual(receipt.evidenceReads, ['source']);
+  assert.equal(receipt.steps?.[2].httpStatus, 429);
+  assert.equal(receipt.fallbackFrom?.reason, 'provider_unavailable');
+});
+
+test('invalid verdicts preserve step identity without recording a successful decision', async context => {
+  const { runDir, fetch } = fixture(context, [
+    { text: '{"section":"source"}' }, { text: '{"decision":"strengthen","reason":"not_allowed"}' },
+  ]);
+  const receipt = await runEngineer({ runDir, fetch, role: 'investigator', route: primary, evidence: facts, evidenceSections });
+  assert.equal(receipt.decision, 'defer');
+  assert.equal(receipt.reason, 'invalid_agent_response');
+  assert.equal(receipt.steps?.[1].failure, 'invalid_agent_response');
+  assert.ok(receipt.steps?.[1].runId);
+});
+
+test('a 500 response is classified as unavailable without replaying uncertain dispatch', async context => {
+  const { runDir, fetch, requests } = fixture(context, [{ status: 500 }]);
+  const receipt = await runEngineer({ runDir, fetch, role: 'investigator', route: { ...primary, fallback }, evidence: facts, evidenceSections });
+  assert.equal(receipt.reason, 'provider_unavailable');
+  assert.equal(receipt.steps?.[0].httpStatus, 500);
+  assert.equal(requests.length, 1);
+});
+
+test('compact summary conveys 378 timezone outcomes without sending per-zone records', async context => {
+  const { summarizeMutation } = await import('../src/agent-evidence.ts');
+  const zones = Array.from({ length: 378 }, (_, n) => ({
+    name: 'zone-' + n, status: 'passed' as const, command: ['runner'], exitCode: 0, elapsedMs: 50,
+    totalTests: 1000, failedTests: 0, skippedTests: 2,
+  }));
+  const evidence = {
+    targetId: 'date-fns', revision: facts.revision, verdict: 'survived' as const,
+    phaseResults: { baseline: zones, mutant: zones, restored: zones },
+  };
+  const summary = summarizeMutation(evidence);
+  const { runDir, fetch, requests } = fixture(context, [
+    { text: '{"section":"execution"}' }, { text: '{"decision":"strengthen","reason":"relevant_survivor"}' },
+  ]);
+  const receipt = await runEngineer({ runDir, fetch, role: 'investigator', route: primary, evidence: facts,
+    evidenceSections: { execution: summary } });
+  assert.equal(receipt.decision, 'strengthen');
+  const content = JSON.stringify(requests[1].body);
+  const compact = JSON.stringify(summary);
+  assert.ok(content.includes('378000') && compact.length < 1000);
+  assert.ok(!content.includes('zone-377'));
+});
