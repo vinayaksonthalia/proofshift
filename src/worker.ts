@@ -1,4 +1,5 @@
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { lstatSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 import {
@@ -26,6 +27,7 @@ export interface TirionReceipt {
   outputTokens?: number;
   estimatedUsdMicros?: number;
   reason?: string;
+  sandbox?: "omega-confined";
 }
 
 export interface TirionOptions {
@@ -34,6 +36,8 @@ export interface TirionOptions {
   executable: string;
   prompt: string;
   timeoutSeconds?: number;
+  /** If supplied, ask Tirion for a proposal and apply only a checked diff to these existing files. */
+  patchPaths?: readonly string[];
   signal?: AbortSignal;
   route?: {
     provider: "ollama" | "groq" | "openrouter";
@@ -144,7 +148,8 @@ interface ReceiptMeta {
 function receiptMetadata(
   stdout: string,
   expectedProvider: string,
-  expectedModel: string
+  expectedModel: string,
+  outerSandboxVerified = false
 ): ReceiptMeta | undefined {
   let obj: any;
   try {
@@ -174,7 +179,8 @@ function receiptMetadata(
 
   const success =
     obj.schema_version === 1 && obj.exit_code === 0 && statusCompleted && complete &&
-    safe(obj.sandbox_degraded) && safe(obj.approval_bypass);
+    (obj.effective_model === undefined || obj.effective_model === expectedModel) &&
+    (safe(obj.sandbox_degraded) || outerSandboxVerified && obj.sandbox_degraded === true) && safe(obj.approval_bypass);
 
   const meta: ReceiptMeta = {
     success,
@@ -195,6 +201,83 @@ function receiptMetadata(
   return meta;
 }
 
+function applyGeneratedPatch(
+  root: string,
+  home: string,
+  paths: readonly string[],
+  answer: unknown
+): boolean {
+  try {
+    if (!paths.length || new Set(paths).size !== paths.length) return false;
+    for (const path of paths) {
+      if (!path || path.includes("\\") || path.includes("\0") || path.split("/").some(
+        part => !part || part === "." || part === ".." || part.toLowerCase() === ".git")) return false;
+    }
+    if (typeof answer !== "string" || Buffer.byteLength(answer) > 60_000) return false;
+    const text = answer.trimEnd();
+    const fenced = /^```diff\r?\n([\s\S]+)\r?\n```$/.exec(text);
+    const patch = (fenced ? fenced[1] : text) + "\n";
+    if (!patch.startsWith("diff --git ") || /^(?:old mode|new mode|new file mode|deleted file mode|rename from|rename to|copy from|copy to|GIT binary patch|Binary files) /m.test(patch)) return false;
+
+    // Prepare minimal env
+    const env = {
+      HOME: home,
+      PATH: process.env.PATH,
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_SYSTEM: "/dev/null",
+    };
+
+    const opts = {
+      cwd: root,
+      env,
+      input: patch,
+      timeout: 10000,
+      maxBuffer: 1_000_000,
+    };
+
+    // Step 1: git apply --numstat -z to list affected files
+    const numstat = spawnSync(
+      "git",
+      ["apply", "--recount", "--numstat", "-z", "-"],
+      opts
+    );
+    if (numstat.status !== 0) return false;
+
+    // Parse NUL‑separated output: <added>\t<removed>\t<path>\0
+    const output = numstat.stdout.toString("utf8");
+    if (!output.endsWith("\0")) return false;
+    const entries = output.slice(0, -1).split("\0");
+    const affected = new Set<string>();
+    for (const entry of entries) {
+      const match = /^(\d+)\t(\d+)\t([^\t\n]+)$/.exec(entry);
+      if (!match || !paths.includes(match[3])) return false;
+      affected.add(match[3]);
+    }
+    if (!affected.size) return false;
+    for (const path of affected) {
+      let current = root;
+      for (const component of path.split("/")) {
+        current = join(current, component);
+        if (lstatSync(current).isSymbolicLink()) return false;
+      }
+      if (!lstatSync(current).isFile()) return false;
+      const check = spawnSync("git", ["ls-files", "--stage", "--", path], { cwd: root, env, timeout: 5000, encoding: "utf8" });
+      if (check.status !== 0 || !/^100(?:644|755) [0-9a-f]{40} 0\t/.test(check.stdout)) return false;
+    }
+
+    // Step 2: dry‑run check
+    const checkRun = spawnSync("git", ["apply", "--recount", "--check", "-"], opts);
+    if (checkRun.status !== 0) return false;
+
+    // Step 3: apply patch
+    const applyRun = spawnSync("git", ["apply", "--recount", "-"], opts);
+    return applyRun.status === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Executes a bounded coding session; independent verification determines whether to keep edits. */
 export async function runTirion(options: TirionOptions): Promise<TirionReceipt> {
   const start = performance.now();
@@ -208,8 +291,10 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
     const { root, home, provider, model, env, timeout } = validate(options);
     instructionsDirectory = mkdtempSync(join(home, "worker-instructions-"));
     const instructionsFile = join(instructionsDirectory, "instructions.txt");
+    const proposal = options.patchPaths !== undefined;
     writeFileSync(instructionsFile,
-      "You are a coding worker. Use apply_patch to edit only the files named in the task. " +
+      (proposal ? "You are a coding worker. Return a valid git unified diff starting with diff --git only. No explanation. " :
+        "You are a coding worker. Use apply_patch to edit only the files named in the task. ") +
       "Use the code context supplied in the task. Preserve other behavior and finish after the requested edit. " +
       "An independent verifier tests the changes. Do not access credentials, other files or remote services.",
       { mode: 0o600 });
@@ -235,11 +320,11 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
       runtime: "code-agent",
       command: options.executable,
       args: [
-        "--cd", root, "--mode", "build", "--access", "workspace",
+        "--cd", root, "--mode", proposal ? "ask" : "build", "--access", "workspace",
         "--shell-sandbox", "external", "--prompt", "-", "--format", "result-json",
         "--timeout", String(timeout), "--prompt-permission-mode", "fail-on-ask",
-        "--in-process", "--ephemeral", "--allow-tool", "apply_patch",
-        "--no-subagents", "--no-memory-auto-save", "--max-model-requests", "6",
+        "--in-process", "--ephemeral", ...(proposal ? ["--deny-tool", "*"] : ["--allow-tool", "apply_patch"]),
+        "--no-subagents", "--no-memory-auto-save", "--max-model-requests", proposal ? "1" : "6",
         "--instructions-file", instructionsFile,
         "--build-provider-profile", provider, "--build-base-model", model,
         ...(provider === "groq" ? ["--max-output-tokens", "2300"] : []),
@@ -257,11 +342,17 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
     const base: TirionReceipt = { status: "failed", durationMs: elapsed(), omegaSessionId: finished.id };
     if (!result) return { ...base, reason: "supervisor_refused" };
     base.exitCode = result.exitCode;
-    const metadata = receiptMetadata(result.stdout, provider, model);
+    const confinement = sandbox.describeConfinement();
+    const outerSandboxVerified = confinement.shell.writeConfinement === "enforced" && confinement.network?.enforcement === "enforced";
+    const metadata = receiptMetadata(result.stdout, provider, model, proposal && outerSandboxVerified);
+    if (outerSandboxVerified) base.sandbox = "omega-confined";
     if (metadata) {
       const { success, ...safeMetadata } = metadata;
       Object.assign(base, safeMetadata);
-      if (success && finished.status === "succeeded" && result.exitCode === 0) {
+      if (success && outerSandboxVerified && finished.status === "succeeded" && result.exitCode === 0) {
+        if (proposal && !applyGeneratedPatch(root, home, options.patchPaths!, JSON.parse(result.stdout).final_text)) {
+          return { ...base, reason: "invalid_patch" };
+        }
         return { ...base, status: "succeeded" };
       }
     }

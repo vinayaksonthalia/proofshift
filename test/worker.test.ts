@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -20,7 +21,7 @@ const validReceipt = {
   usage: { session: { input_tokens: 120, output_tokens: 40, estimated_usd_micros: 0 } },
 };
 
-function setup(context: TestContext, outcome: unknown = validReceipt, exitCode = 0) {
+function setup(context: TestContext, outcome: unknown = validReceipt, exitCode = 0, proposal = false) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "falsegreen-worker-test-")));
   const workspacePath = join(directory, "worktree");
   const tirionHome = join(directory, "home");
@@ -32,7 +33,7 @@ function setup(context: TestContext, outcome: unknown = validReceipt, exitCode =
   writeFileSync(executable, `#!${process.execPath}
 const { readFileSync } = require('node:fs');
 const { argv, cwd, env } = process;
-const expected = ${JSON.stringify({"--cd": workspacePath, "--mode": "build", "--access": "workspace", "--prompt": "-", "--format": "result-json", "--timeout": "5", "--prompt-permission-mode": "fail-on-ask", "--build-provider-profile": "ollama", "--build-base-model": "gemma4:12b-mlx"})};
+const expected = ${JSON.stringify({"--cd": workspacePath, "--mode": proposal ? "ask" : "build", "--access": "workspace", "--prompt": "-", "--format": "result-json", "--timeout": "5", "--prompt-permission-mode": "fail-on-ask", "--build-provider-profile": "ollama", "--build-base-model": "gemma4:12b-mlx"})};
 const args = argv.slice(2);
 if (Object.entries(expected).some(([option, value]) => args[args.indexOf(option) + 1] !== value) ||
     !['required', 'external'].includes(args[args.indexOf('--shell-sandbox') + 1]) ||
@@ -96,4 +97,36 @@ test("records exit 75 for bounded retry and avoids success with nonzero exit", a
 test("aborted work is cancelled before spawning", async (context) => {
   const result = await runTirion({ ...setup(context), signal: AbortSignal.abort() });
   assert.equal(result.status, "cancelled");
+});
+
+const patch = `diff --git a/fixture.txt b/fixture.txt
+--- a/fixture.txt
++++ b/fixture.txt
+@@ -1 +1 @@
+-before
++after
+`;
+
+function initFixture(root: string) {
+  writeFileSync(join(root, "fixture.txt"), "before\n");
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  execFileSync("git", ["add", "fixture.txt"], { cwd: root });
+}
+
+test("applies a Tirion diff only to an explicitly allowed tracked file", async (context) => {
+  const options = setup(context, { ...validReceipt, final_text: "```diff\n" + patch + "```" }, 0, true);
+  initFixture(options.workspacePath);
+  const result = await runTirion({ ...options, patchPaths: ["fixture.txt"] });
+  assert.equal(result.status, "succeeded");
+  assert.equal(readFileSync(join(options.workspacePath, "fixture.txt"), "utf8"), "after\n");
+  assert.ok(!JSON.stringify(result).includes(patch));
+});
+
+test("rejects an otherwise valid proposal outside the authorized path", async (context) => {
+  const options = setup(context, { ...validReceipt, final_text: patch }, 0, true);
+  initFixture(options.workspacePath);
+  const result = await runTirion({ ...options, patchPaths: ["other.txt"] });
+  assert.equal(result.status, "failed");
+  assert.equal(result.reason, "invalid_patch");
+  assert.equal(readFileSync(join(options.workspacePath, "fixture.txt"), "utf8"), "before\n");
 });
