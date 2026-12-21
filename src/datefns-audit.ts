@@ -36,6 +36,7 @@ async function main() {
     extended: { type: 'boolean' }, variants: { type: 'boolean' }, 'month-days': { type: 'boolean' },
     calendar: { type: 'boolean' }, tokens: { type: 'boolean' },
     browser: { type: 'boolean' }, 'browser-preflight': { type: 'boolean' },
+    'retry-probe-errors': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
@@ -52,6 +53,9 @@ async function main() {
           values.discover || values.list)) throw new Error('Invalid aggregate screening options');
       if (values['browser-preflight'] && (values['include-screen'] || values.discover || values.list || values['screen-only'])) {
         throw new Error('Invalid Chromium preflight options');
+      }
+      if (values['retry-probe-errors'] && (!values['screen-only'] || values['include-screen'])) {
+        throw new Error('Retrying probe errors requires the original screening selection');
       }
       const plans = new Map<DateFnsPack, LocalInvestigationItem[]>();
       const select = (kind: DateFnsPack, ids?: string[]) => {
@@ -100,6 +104,7 @@ async function main() {
           screened = await discoverDateFnsWitnesses(selected, repositoryPath, signal.signal, directory, {
             variants: pack === 'variants', monthDays: pack === 'month-days',
             calendar: pack === 'calendar', tokens: pack === 'tokens',
+            retryErrors: values['retry-probe-errors'],
           });
         }
         if (signal.signal.aborted) throw new Error('Date-fns discovery interrupted');
