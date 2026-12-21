@@ -112,7 +112,8 @@ async function main() {
           const id = item.candidate.candidateId;
           if (!item.witness.length || !item.heldOut.length || values.exclude?.includes(id) || candidateIds.has(id)) return false;
           if (dateFnsCaseKey(item.witness[0]) === dateFnsCaseKey(item.heldOut[0])) return false;
-          const behavior = JSON.stringify([item.target.mutation.path, [...item.witness, ...item.heldOut].toSorted()]);
+          const assertions = [...item.witness, ...item.heldOut].toSorted((a, b) => Number(a > b) - Number(a < b));
+          const behavior = JSON.stringify([item.target.mutation.path, assertions]);
           if (behaviors.has(behavior)) return false;
           candidateIds.add(id);
           behaviors.add(behavior);

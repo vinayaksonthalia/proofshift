@@ -142,15 +142,15 @@ export function tokenContractAssertions(helper: string): string[] {
     for (const year of [2024, 2025]) {
       const ref = `new UTCDate(${utc(year, 5, 15)})`;
       for (const [text, pattern, expected] of [
-        ['00', 'hh', NaN], ['13', 'hh', NaN],
+        ['00', 'hh', Number.NaN], ['13', 'hh', Number.NaN],
         ['12 AM', 'hh a', utc(year, 5, 15, 0)], ['12 PM', 'hh a', utc(year, 5, 15, 12)],
         ['01 PM', 'hh a', utc(year, 5, 15, 13)], ['11 AM', 'hh a', utc(year, 5, 15, 11)],
         ['2024-366', 'yyyy-DDD', utc(2024, 11, 31)], ['2020-366', 'yyyy-DDD', utc(2020, 11, 31)],
-        ['2100-366', 'yyyy-DDD', NaN], ['1900-366', 'yyyy-DDD', NaN],
-        ['2024-000', 'yyyy-DDD', NaN], ['2025-000', 'yyyy-DDD', NaN],
+        ['2100-366', 'yyyy-DDD', Number.NaN], ['1900-366', 'yyyy-DDD', Number.NaN],
+        ['2024-000', 'yyyy-DDD', Number.NaN], ['2025-000', 'yyyy-DDD', Number.NaN],
         ['2024-02-29', 'yyyy-MM-dd', utc(2024, 1, 29)], ['2020-02-29', 'yyyy-MM-dd', utc(2020, 1, 29)],
-        ['1900-02-29', 'yyyy-MM-dd', NaN], ['2100-02-29', 'yyyy-MM-dd', NaN],
-        ['2024-04-31', 'yyyy-MM-dd', NaN], ['2025-06-31', 'yyyy-MM-dd', NaN],
+        ['1900-02-29', 'yyyy-MM-dd', Number.NaN], ['2100-02-29', 'yyyy-MM-dd', Number.NaN],
+        ['2024-04-31', 'yyyy-MM-dd', Number.NaN], ['2025-06-31', 'yyyy-MM-dd', Number.NaN],
         ['2024-02-29T00:15:00+054530', "yyyy-MM-dd'T'HH:mm:ssXXXX", utc(2024, 1, 28, 18, 29, 30)],
         ['2025-08-01T23:59:00-033015', "yyyy-MM-dd'T'HH:mm:ssXXXX", utc(2025, 7, 2, 3, 29, 15)],
       ] as const) {

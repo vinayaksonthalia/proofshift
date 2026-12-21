@@ -432,7 +432,7 @@ function prepareTests(base: string, assertions: string[]) {
 export function dateFnsCaseKey(assertion: string): string {
   const expression = assertion.split(').toBe')[0];
   const dateInputs = [...expression.matchAll(/new (?:TZDate|UTCDate|Date)\(([^,)]+)(?:,[^)]+)?\)/g)]
-    .map(match => match[0]).toSorted();
+    .map(match => match[0]).toSorted((a, b) => Number(a > b) - Number(a < b));
   const parsed = expression.match(/\bparse\((["'])(.*?)\1,\s*(["'])(.*?)\3,/);
   if (parsed) {
     const [, , text, , pattern] = parsed;

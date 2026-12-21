@@ -43,7 +43,7 @@ export function dateChallengerContext(target: ChallengerContract['target'], work
   const publicDocs = privateSource ?
     readFileSync(join(workspacePath, 'pkgs/core/src', apis[0], 'index.ts'), 'utf8').split('export function')[0]
       .split('\n').filter(line =>
-        /\|.*(?:Year|Day of month|Day of year|Hour \[1-12\]|AM, PM|Flexible day period|Timezone|ISO-8601|midnight)|two digit year|proximity|parse\('(?:50|75)'/i.test(line),
+        /\|[^|\r\n\u2028\u2029]*(?:Year|Day of month|Day of year|Hour \[1-12\]|AM, PM|Flexible day period|Timezone|ISO-8601|midnight)|two digit year|proximity|parse\('(?:50|75)'/i.test(line),
       ).join('\n').slice(0, 3500) : undefined;
   return {
     path, apis, dateFns,
