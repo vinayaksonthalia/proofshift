@@ -33,12 +33,19 @@ export const dateFnsBrowserZones = [
 function installBrowserEnvironment(cwd: string) {
   const core = join(cwd, 'pkgs/core');
   const config = join(core, 'vitest.config.ts');
-  const source = readFileSync(config, 'utf8');
-  const anchor = /(^\s*enabled: true,\r?\n[ \t]*)provider: playwright\(\),([ \t]*\r?\n[ \t]*instances: \[\{ browser: "chromium" \}\],)/gm;
-  if ([...source.matchAll(anchor)].length !== 1) {
+  const lines = readFileSync(config, 'utf8').split('\n');
+  const matches = lines.flatMap((line, index) =>
+    line.trim() === 'provider: playwright(),' &&
+    lines[index - 1]?.trim() === 'enabled: true,' &&
+    lines[index + 1]?.trim() === 'instances: [{ browser: "chromium" }],' ? [index] : [],
+  );
+  if (matches.length !== 1) {
     throw new Error('Pinned browser project config mismatch');
   }
-  writeFileSync(config, source.replace(anchor, '$1provider: playwright({ contextOptions: { timezoneId: process.env.VITE_FALSEGREEN_BROWSER_ZONE } }),$2'));
+  const [index] = matches;
+  lines[index] = lines[index].replace('provider: playwright(),',
+    'provider: playwright({ contextOptions: { timezoneId: process.env.VITE_FALSEGREEN_BROWSER_ZONE } }),');
+  writeFileSync(config, lines.join('\n'));
   const sentinel = join(core, browserSentinelPath);
   if (lstatSync(sentinel, { throwIfNoEntry: false })) throw new Error('Browser environment sentinel already exists');
   mkdirSync(dirname(sentinel), { recursive: true });
