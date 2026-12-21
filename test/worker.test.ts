@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { runTirion, workerRouteForAttempt } from "../src/worker.ts";
+import { runTirion, workerRouteForAttempt, assertFreeRoute } from "../src/worker.ts";
 
 const sentinel = "fixture-credential-must-not-appear";
 const validReceipt = {
@@ -189,4 +189,10 @@ test("switches to explicitly free fallback only after provider unavailability", 
   assert.equal(workerRouteForAttempt(primary), primary);
   assert.equal(workerRouteForAttempt(primary, { status: "failed", durationMs: 0, reason: "assertion_policy_rejected" }), primary);
   assert.equal(workerRouteForAttempt(primary, { status: "failed", durationMs: 0, reason: "provider_unavailable" }), fallback);
+});
+
+test("permits only explicitly pinned models on the scoped free Groq plan", () => {
+  for (const model of ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"])
+    assert.doesNotThrow(() => assertFreeRoute({ provider: "groq", model, apiKey: sentinel }));
+  assert.throws(() => assertFreeRoute({ provider: "groq", model: "unknown-model", apiKey: sentinel }));
 });

@@ -60,7 +60,7 @@ export interface TirionOptions {
 export function assertFreeRoute(route: TirionRoute): void {
   const allowed: Record<string, readonly string[]> = {
     ollama: ["gemma4:12b-mlx"],
-    groq: ["openai/gpt-oss-120b"],
+    groq: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
     openrouter: [
       "openrouter/free",
       "z-ai/glm-5.3:free",
@@ -436,7 +436,7 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
         "--no-subagents", "--no-memory-auto-save", "--max-model-requests", proposal ? "1" : "6",
         "--instructions-file", instructionsFile,
         "--build-provider-profile", provider, "--build-base-model", model,
-        ...(provider === "groq" ? ["--reasoning-effort", "low", "--max-output-tokens", "2300"] : []),
+        ...(provider === "groq" ? ["--reasoning-effort", model === "qwen/qwen3.8-27b" ? "off" : "low", "--max-output-tokens", model === "openai/gpt-oss-120b" ? "2300" : "1800"] : []),
       ],
       cwd: root,
       env,
