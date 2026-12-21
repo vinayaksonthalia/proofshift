@@ -95,7 +95,7 @@ async function plugTest(runDir: string) {
   };
   writeFileSync(join(runDir, "recovery.json"), JSON.stringify(recovery, null, 2) + "\n", { flag: "wx", mode: 0o600 });
   writeFileSync(join(runDir, "morning-report.html"), renderMorningReport({ checkpoint: after, recovery }), { flag: "wx", mode: 0o600 });
-  console.log(JSON.stringify({ recovery, outcome: after.outcome, runDir }));
+  console.log("Verified SIGKILL and fresh-process resume. Recovery evidence and the morning report are in the run directory.");
 }
 
 if (flags.help) {

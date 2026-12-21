@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync, constants, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -20,7 +20,7 @@ import {
 } from "@future-agi/omega-core";
 import { scriptedModel } from "@future-agi/omega-core/testing";
 
-const [, , mode, runName, ...extra] = process.argv;
+const [, , mode, ...extra] = process.argv;
 const runs = fileURLToPath(new URL("../runs", import.meta.url));
 assert.equal(extra.length, 0, "Unexpected arguments");
 if (mode === undefined) mkdirSync(runs, { recursive: true, mode: 0o700 });
@@ -29,8 +29,8 @@ assert.ok(root.isDirectory() && (root.mode & 0o022) === 0, "Invalid runs directo
 
 function workerDirectory() {
   assert.ok((mode === "hang" || mode === "resume") && process.send, "Invalid worker mode");
-  assert.ok(/^checkpoint-[a-zA-Z0-9]{6}$/.test(runName ?? ""), "Invalid checkpoint name");
-  const path = join(runs, runName);
+  const path = process.cwd();
+  assert.ok(dirname(path) === runs && /^checkpoint-[a-zA-Z0-9]{6}$/.test(basename(path)), "Invalid checkpoint directory");
   const stat = lstatSync(path);
   assert.ok(stat.isDirectory() && (stat.mode & 0o077) === 0, "Expected a private checkpoint directory");
   return path;
@@ -116,7 +116,7 @@ if (mode) {
     assert.equal(result.output, "verified");
   }
 } else {
-  const spawn = (phase) => fork(fileURLToPath(import.meta.url), [phase, jobId]);
+  const spawn = (phase) => fork(fileURLToPath(import.meta.url), [phase], { cwd: directory });
   const stalled = spawn("hang");
   const stalledExit = once(stalled, "exit");
   const timeout = setTimeout(() => stalled.kill("SIGKILL"), 10_000);
