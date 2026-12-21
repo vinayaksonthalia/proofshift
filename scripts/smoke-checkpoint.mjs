@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { appendFileSync, constants, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -20,21 +20,42 @@ import {
 } from "@future-agi/omega-core";
 import { scriptedModel } from "@future-agi/omega-core/testing";
 
-const [, , mode, existingRun] = process.argv;
-const runs = fileURLToPath(new URL("../runs/", import.meta.url));
-if (!mode) mkdirSync(runs, { recursive: true });
-const directory = mode ? existingRun : mkdtempSync(resolve(runs, "checkpoint-"));
+const [, , mode, runName, ...extra] = process.argv;
+const runs = fileURLToPath(new URL("../runs", import.meta.url));
+assert.equal(extra.length, 0, "Unexpected arguments");
+if (mode === undefined) mkdirSync(runs, { recursive: true, mode: 0o700 });
+const root = lstatSync(runs);
+assert.ok(root.isDirectory() && (root.mode & 0o022) === 0, "Invalid runs directory");
+
+function workerDirectory() {
+  assert.ok((mode === "hang" || mode === "resume") && process.send, "Invalid worker mode");
+  assert.ok(/^checkpoint-[a-zA-Z0-9]{6}$/.test(runName ?? ""), "Invalid checkpoint name");
+  const path = join(runs, runName);
+  const stat = lstatSync(path);
+  assert.ok(stat.isDirectory() && (stat.mode & 0o077) === 0, "Expected a private checkpoint directory");
+  return path;
+}
+
+const directory = mode === undefined ? mkdtempSync(join(runs, "checkpoint-")) : workerDirectory();
 const jobId = basename(directory);
-const checkpointFile = resolve(directory, "checkpoint.json");
-const journalFile = resolve(directory, "events.jsonl");
+const checkpointFile = join(directory, "checkpoint.json");
+const journalFile = join(directory, "events.jsonl");
+const toolJournalFile = join(directory, "tool-journal.json");
+const readOptions = { encoding: "utf8", flag: constants.O_RDONLY | constants.O_NOFOLLOW };
+const appendOptions = {
+  mode: 0o600,
+  flag: constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW
+};
 const record = (event) => {
   const entry = { at: new Date().toISOString(), jobId, event, pid: process.pid };
-  appendFileSync(journalFile, JSON.stringify(entry) + "\n");
+  appendFileSync(journalFile, JSON.stringify(entry) + "\n", appendOptions);
 };
-const readCheckpoint = () => JSON.parse(readFileSync(checkpointFile, "utf8"));
+const readCheckpoint = () => JSON.parse(readFileSync(checkpointFile, readOptions));
 const selectedFinding = "boundary: add a full-year duration assertion";
 
 if (mode) {
+  const journal = lstatSync(toolJournalFile, { throwIfNoEntry: false });
+  assert.ok(!journal || (journal.isFile() && journal.nlink === 1), "Invalid checkpoint tool journal");
   const turn = ({ agent, messages }) => {
     record(agent.id);
     const input = messages.findLast((message) => message.role === "user").content;
@@ -76,12 +97,12 @@ if (mode) {
     runtime: new OmegaRuntime({ tools, providers: new ProviderRegistry().register(model) }),
     agents: [triage, verify],
     journal: {
-      store: new FileOmegaDurableTaskJournalStore(resolve(directory, "tool-journal.json")),
+      store: new FileOmegaDurableTaskJournalStore(toolJournalFile),
       runId: jobId
     },
     onEvent(event) {
       if (event.kind !== "workflow.checkpointed") return;
-      writeFileSync(checkpointFile + ".tmp", JSON.stringify(event.checkpoint));
+      writeFileSync(checkpointFile + ".tmp", JSON.stringify(event.checkpoint), { flag: "wx", mode: 0o600 });
       renameSync(checkpointFile + ".tmp", checkpointFile);
     }
   });
@@ -95,7 +116,7 @@ if (mode) {
     assert.equal(result.output, "verified");
   }
 } else {
-  const spawn = (phase) => fork(fileURLToPath(import.meta.url), [phase, directory]);
+  const spawn = (phase) => fork(fileURLToPath(import.meta.url), [phase, jobId]);
   const stalled = spawn("hang");
   const stalledExit = once(stalled, "exit");
   const timeout = setTimeout(() => stalled.kill("SIGKILL"), 10_000);
@@ -117,7 +138,7 @@ if (mode) {
   } finally {
     clearTimeout(resumeTimeout);
   }
-  const journal = readFileSync(journalFile, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const journal = readFileSync(journalFile, readOptions).trim().split("\n").map((line) => JSON.parse(line));
   assert.ok(journal.every((entry) => entry.jobId === jobId));
   assert.ok(journal.every((entry) => new Date(entry.at).toISOString() === entry.at));
   assert.deepEqual(journal.map(({ event }) => event), ["triage", "candidate", "candidate", "verify"]);
