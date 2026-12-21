@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 import {
@@ -30,6 +30,12 @@ export interface TirionReceipt {
   sandbox?: "omega-confined";
 }
 
+export type TirionRoute = {
+  provider: "ollama" | "groq" | "openrouter";
+  model: string;
+  apiKey?: string;
+};
+
 export interface TirionOptions {
   workspacePath: string;
   tirionHome: string;
@@ -38,12 +44,34 @@ export interface TirionOptions {
   timeoutSeconds?: number;
   /** If supplied, ask Tirion for a proposal and apply only a checked diff to these existing files. */
   patchPaths?: readonly string[];
+  testAppend?: { path: string; title: string; input: string; expected: number };
   signal?: AbortSignal;
-  route?: {
-    provider: "ollama" | "groq" | "openrouter";
-    model: string;
-    apiKey?: string;
+  route?: TirionRoute;
+}
+
+/** Routes are explicitly pinned; the Groq route requires an operator-owned free account. */
+export function assertFreeRoute(route: TirionRoute): void {
+  const allowed: Record<string, readonly string[]> = {
+    ollama: ["gemma4:12b-mlx"],
+    groq: ["openai/gpt-oss-120b"],
+    openrouter: [
+      "openrouter/free",
+      "z-ai/glm-5.3:free",
+      "google/gemma-4-31b-it:free",
+      "prime-intellect/intellect-4:free",
+    ],
   };
+
+  if (!Object.hasOwn(allowed, route.provider) || !allowed[route.provider].includes(route.model))
+    throw new Error(
+      "Unsupported provider or model"
+    );
+
+  // hosted providers need an API key
+  if (route.provider !== "ollama" && !route.apiKey?.trim()) {
+    throw new Error("API key required");
+  }
+
 }
 
 interface ValidationResult {
@@ -86,27 +114,8 @@ function validate(options: TirionOptions): ValidationResult {
     throw new Error("timeoutSeconds must be integer in [1, 900]");
 
   const route = options.route ?? { provider: "ollama", model: "gemma4:12b-mlx" };
-  const allowed: Record<string, readonly string[]> = {
-    ollama: ["gemma4:12b-mlx"],
-    groq: ["openai/gpt-oss-120b"],
-    openrouter: [
-      "openrouter/free",
-      "z-ai/glm-5.3:free",
-      "google/gemma-4-31b-it:free",
-      "prime-intellect/intellect-4:free",
-    ],
-  };
-
-  if (!Object.hasOwn(allowed, route.provider) || !allowed[route.provider].includes(route.model))
-    throw new Error(
-      "Unsupported provider or model"
-    );
-
-  // hosted providers need an API key
+  assertFreeRoute(route);
   const requiresKey = route.provider !== "ollama";
-  if (requiresKey && !route.apiKey?.trim()) {
-    throw new Error("API key required");
-  }
 
   const env: Record<string, string> = {
     HOME: home,
@@ -201,6 +210,44 @@ function receiptMetadata(
   return meta;
 }
 
+const gitEnv = { PATH: "/usr/bin:/bin", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
+
+function safePath(path: string): boolean {
+  return Boolean(path) && !/[\\\0\r\n]/.test(path) &&
+    path.split("/").every(part => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git");
+}
+
+function trackedFile(root: string, path: string): string {
+  if (!safePath(path)) throw new Error("Invalid editable path");
+  let current = root;
+  for (const component of path.split("/")) {
+    current = join(current, component);
+    if (lstatSync(current).isSymbolicLink()) throw new Error("Symlink edit refused");
+  }
+  const check = spawnSync("/usr/bin/git", ["ls-files", "--stage", "--", path], {
+    cwd: root, env: gitEnv, timeout: 5000, encoding: "utf8",
+  });
+  if (!lstatSync(current).isFile() || check.status !== 0 || !/^100(?:644|755) [0-9a-f]{40} 0\t/.test(check.stdout)) {
+    throw new Error("Editable path must be tracked and regular");
+  }
+  return current;
+}
+
+function appendGeneratedTest(root: string, spec: NonNullable<TirionOptions["testAppend"]>, answer: unknown): boolean {
+  if (typeof answer !== "string" || Buffer.byteLength(answer) > 4096 || !Number.isFinite(spec.expected)) return false;
+  const text = answer.trim();
+  const code = /^```(?:ts|typescript|js)?\r?\n([\s\S]+)\r?\n```$/.exec(text)?.[1] ?? text;
+  const lines = code.trim().split(/\r?\n/).map(line => line.trim());
+  const expected = [
+    `it(${JSON.stringify(spec.title)}, () => {`,
+    `expect(parse(${JSON.stringify(spec.input)})).toBe(${spec.expected});`,
+    "});",
+  ];
+  if (lines.length !== expected.length || lines.some((line, index) => line !== expected[index])) return false;
+  appendFileSync(trackedFile(root, spec.path), "\n" + lines[0] + "\n  " + lines[1] + "\n" + lines[2] + "\n");
+  return true;
+}
+
 function applyGeneratedPatch(
   root: string,
   home: string,
@@ -208,26 +255,14 @@ function applyGeneratedPatch(
   answer: unknown
 ): boolean {
   try {
-    if (!paths.length || new Set(paths).size !== paths.length) return false;
-    for (const path of paths) {
-      if (!path || path.includes("\\") || path.includes("\0") || path.split("/").some(
-        part => !part || part === "." || part === ".." || part.toLowerCase() === ".git")) return false;
-    }
+    if (!paths.length || new Set(paths).size !== paths.length || paths.some(path => !safePath(path))) return false;
     if (typeof answer !== "string" || Buffer.byteLength(answer) > 60_000) return false;
     const text = answer.trimEnd();
     const fenced = /^```diff\r?\n([\s\S]+)\r?\n```$/.exec(text);
     const patch = (fenced ? fenced[1] : text) + "\n";
     if (!patch.startsWith("diff --git ") || /^(?:old mode|new mode|new file mode|deleted file mode|rename from|rename to|copy from|copy to|GIT binary patch|Binary files) /m.test(patch)) return false;
 
-    // Prepare minimal env
-    const env = {
-      HOME: home,
-      PATH: process.env.PATH,
-      GIT_TERMINAL_PROMPT: "0",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_SYSTEM: "/dev/null",
-    };
-
+    const env = { ...gitEnv, HOME: home };
     const opts = {
       cwd: root,
       env,
@@ -255,23 +290,14 @@ function applyGeneratedPatch(
       affected.add(match[3]);
     }
     if (!affected.size) return false;
-    for (const path of affected) {
-      let current = root;
-      for (const component of path.split("/")) {
-        current = join(current, component);
-        if (lstatSync(current).isSymbolicLink()) return false;
-      }
-      if (!lstatSync(current).isFile()) return false;
-      const check = spawnSync("git", ["ls-files", "--stage", "--", path], { cwd: root, env, timeout: 5000, encoding: "utf8" });
-      if (check.status !== 0 || !/^100(?:644|755) [0-9a-f]{40} 0\t/.test(check.stdout)) return false;
-    }
+    for (const path of affected) trackedFile(root, path);
 
     // Step 2: dry‑run check
-    const checkRun = spawnSync("git", ["apply", "--recount", "--check", "-"], opts);
+    const checkRun = spawnSync("/usr/bin/git", ["apply", "--recount", "--check", "-"], opts);
     if (checkRun.status !== 0) return false;
 
     // Step 3: apply patch
-    const applyRun = spawnSync("git", ["apply", "--recount", "-"], opts);
+    const applyRun = spawnSync("/usr/bin/git", ["apply", "--recount", "-"], opts);
     return applyRun.status === 0;
   } catch {
     return false;
@@ -291,9 +317,10 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
     const { root, home, provider, model, env, timeout } = validate(options);
     instructionsDirectory = mkdtempSync(join(home, "worker-instructions-"));
     const instructionsFile = join(instructionsDirectory, "instructions.txt");
-    const proposal = options.patchPaths !== undefined;
+    const proposal = options.patchPaths !== undefined || options.testAppend !== undefined;
     writeFileSync(instructionsFile,
-      (proposal ? "You are a coding worker. Return a valid git unified diff starting with diff --git only. No explanation. " :
+      (options.testAppend ? "Return only the three-line TypeScript Jest assertion requested. Do not call any tools. " :
+       proposal ? "You are a coding worker. Return a valid git unified diff starting with diff --git only. No explanation. " :
         "You are a coding worker. Use apply_patch to edit only the files named in the task. ") +
       "Use the code context supplied in the task. Preserve other behavior and finish after the requested edit. " +
       "An independent verifier tests the changes. Do not access credentials, other files or remote services.",
@@ -327,7 +354,7 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
         "--no-subagents", "--no-memory-auto-save", "--max-model-requests", proposal ? "1" : "6",
         "--instructions-file", instructionsFile,
         "--build-provider-profile", provider, "--build-base-model", model,
-        ...(provider === "groq" ? ["--max-output-tokens", "2300"] : []),
+        ...(provider === "groq" ? ["--reasoning-effort", "low", "--max-output-tokens", "2300"] : []),
       ],
       cwd: root,
       env,
@@ -350,8 +377,12 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
       const { success, ...safeMetadata } = metadata;
       Object.assign(base, safeMetadata);
       if (success && outerSandboxVerified && finished.status === "succeeded" && result.exitCode === 0) {
-        if (proposal && !applyGeneratedPatch(root, home, options.patchPaths!, JSON.parse(result.stdout).final_text)) {
-          return { ...base, reason: "invalid_patch" };
+        if (proposal) {
+          const answer: unknown = JSON.parse(result.stdout).final_text;
+          const applied = options.testAppend
+            ? appendGeneratedTest(root, options.testAppend, answer)
+            : applyGeneratedPatch(root, home, options.patchPaths!, answer);
+          if (!applied) return { ...base, reason: options.testAppend ? "assertion_policy_rejected" : "invalid_patch" };
         }
         return { ...base, status: "succeeded" };
       }
