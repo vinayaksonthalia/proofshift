@@ -12,13 +12,13 @@ import type { MutationTarget } from "./mutation.ts";
 import type { WorkflowStage } from "./workflow-store.ts";
 
 const flags = parseArgs({ options: {
-  repo: { type: "string" }, run: { type: "string" }, candidate: { type: "string", default: "drop-yrs" },
+  repo: { type: "string" }, run: { type: "string" }, candidate: { type: "string" }, target: { type: "string", default: "ms" },
   "stop-at": { type: "string" }, "max-refactor-attempts": { type: "string" }, "max-attempts": { type: "string" }, "memory": { type: "string" },
   publish: { type: "boolean" }, "sonar-task": { type: "string" },
   help: { type: "boolean", short: "h" }, "pause-for-plug-test": { type: "boolean" },
 } }).values;
 if (flags.help) {
-  console.log("Usage: npm run investigate -- --repo <local vercel/ms clone> --run <private run directory> [--candidate drop-yrs] [--stop-at <stage>] [--publish] [--sonar-task <task ID>]");
+  console.log("Usage: npm run investigate -- --repo <local pinned clone> --run <private run directory> [--target ms|date-and-time] [--candidate <id>] [--stop-at <stage>] [--publish] [--sonar-task <task ID>]");
 } else {
   let home: string | undefined;
   try {
@@ -27,7 +27,8 @@ if (flags.help) {
     mkdirSync(runDir, { recursive: true, mode: 0o700 });
     const agentRoute = route("AGENT");
     const workerRoute = route("WORKER");
-    const target = JSON.parse(readFileSync(new URL("../configs/ms.json", import.meta.url), "utf8")) as MutationTarget;
+    if (flags.target !== "ms" && flags.target !== "date-and-time") throw new Error("Unsupported target");
+    const target = JSON.parse(readFileSync(new URL("../configs/" + flags.target + ".json", import.meta.url), "utf8")) as MutationTarget;
     const projectKey = process.env.TARGET_SONAR_PROJECT_KEY;
     if (!projectKey) throw new Error("Set TARGET_SONAR_PROJECT_KEY");
     const tirionExecutable = process.env.FALSEGREEN_TIRION_EXECUTABLE;
@@ -47,15 +48,16 @@ if (flags.help) {
         throw new Error("Incomplete GitHub check configuration");
       }
       publication = {
-        fork: new GitHubFork({ owner, repo, upstream: "vercel/ms", token }),
+        fork: new GitHubFork({ owner, repo, upstream: target.id === "ms" ? "vercel/ms" : "knowledgecode/date-and-time", token }),
         write: flags.publish === true,
         verification: flags["sonar-task"] && checkName && slug ? { taskId: flags["sonar-task"], checkName, checkApp: { slug, id } } : undefined,
       };
     }
     const state = await runWorkflow({
-      repositoryPath: realpathSync(flags.repo), runDir, target, candidateId: flags.candidate,
-      issueKey: process.env.TARGET_SONAR_ISSUE_KEY || "AaKVs53yzAHrD9iMT8mX",
-      sonarBranch: process.env.TARGET_SONAR_BRANCH || "main",
+      repositoryPath: realpathSync(flags.repo), runDir, target, candidateId: flags.candidate ?? (target.id === "date-and-time" ? "compact-positive-offset" : undefined),
+      issueKey: process.env.TARGET_SONAR_ISSUE_KEY ||
+        (target.id === "ms" ? "AaKVs53yzAHrD9iMT8mX" : "AaKXKrRLn2ozlmCDaIxo"),
+      sonarBranch: process.env.TARGET_SONAR_BRANCH || (target.id === "ms" ? "main" : "master"),
       sonar: new SonarCloud({ projectKey, token: process.env.SONAR_TOKEN, hostUrl: process.env.SONAR_HOST_URL }),
       publication, agentRoute, workerRoute, tirionExecutable, tirionHome: home,
       signal: signal.signal, stopAt: flags["stop-at"] as WorkflowStage | undefined,

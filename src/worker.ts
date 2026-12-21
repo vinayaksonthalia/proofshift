@@ -45,6 +45,8 @@ export interface TirionOptions {
   /** If supplied, ask Tirion for a proposal and apply only a checked diff to these existing files. */
   patchPaths?: readonly string[];
   regexLine?: { path: string; line: number };
+  offsetLine?: { path: string; line: number };
+  testBlock?: { path: string; lines: readonly string[] };
   testAppend?: { path: string; title: string; input: string; expected: number };
   signal?: AbortSignal;
   route?: TirionRoute;
@@ -249,6 +251,29 @@ function appendGeneratedTest(root: string, spec: NonNullable<TirionOptions["test
   return true;
 }
 
+function appendGeneratedBlock(root: string, spec: NonNullable<TirionOptions["testBlock"]>, answer: unknown): boolean {
+  if (typeof answer !== "string" || Buffer.byteLength(answer) > 4096) return false;
+  const text = answer.trim();
+  const body = /^```(?:ts|typescript|js)?\r?\n([\s\S]+)\r?\n```$/.exec(text)?.[1] ?? text;
+  const lines = body.split(/\r?\n/).map(line => line.trim());
+  if (lines.length !== spec.lines.length || lines.some((line, index) => line !== spec.lines[index].trim())) return false;
+  appendFileSync(trackedFile(root, spec.path), "\n" + spec.lines.join("\n") + "\n");
+  return true;
+}
+
+function replaceGeneratedOffset(root: string, spec: NonNullable<TirionOptions["offsetLine"]>, answer: unknown): boolean {
+  if (typeof answer !== "string" || Buffer.byteLength(answer) > 512) return false;
+  const path = trackedFile(root, spec.path);
+  const lines = readFileSync(path, "utf8").split("\n");
+  const original = /^(\s*)(.*)\((result\.value|value) \/ 100 \| 0\)(.*)$/.exec(lines[spec.line - 1]);
+  if (!original) return false;
+  const expected = original[2] + "Math.trunc(" + original[3] + " / 100)" + original[4];
+  if (answer.trim() !== expected) return false;
+  lines[spec.line - 1] = original[1] + answer.trim();
+  writeFileSync(path, lines.join("\n"));
+  return true;
+}
+
 function replaceGeneratedRegex(root: string, spec: NonNullable<TirionOptions["regexLine"]>, answer: unknown): boolean {
   if (typeof answer !== "string" || Buffer.byteLength(answer) > 512) return false;
   const line = answer.trim();
@@ -260,8 +285,8 @@ function replaceGeneratedRegex(root: string, spec: NonNullable<TirionOptions["re
   const suffix = "))" + original[2];
   if (!line.startsWith(prefix) || !line.endsWith(suffix)) return false;
   const numeric = line.slice(prefix.length, -suffix.length).replaceAll("[0-9]", "\\d");
-  const branches = numeric.split("|").sort();
-  if (branches.length !== 2 || branches[0] !== "\\.\\d+" || branches[1] !== "\\d+(?:\\.\\d+)?") return false;
+  const branches = numeric.split("|");
+  if (branches.length !== 2 || !branches.includes("\\.\\d+") || !branches.includes("\\d+(?:\\.\\d+)?")) return false;
   lines[spec.line - 1] = original[1] + line;
   writeFileSync(path, lines.join("\n"));
   return true;
@@ -336,10 +361,12 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
     const { root, home, provider, model, env, timeout } = validate(options);
     instructionsDirectory = mkdtempSync(join(home, "worker-instructions-"));
     const instructionsFile = join(instructionsDirectory, "instructions.txt");
-    const proposal = options.patchPaths !== undefined || options.testAppend !== undefined || options.regexLine !== undefined;
+    const assertion = options.testAppend !== undefined || options.testBlock !== undefined;
+    const sourceLine = options.regexLine !== undefined || options.offsetLine !== undefined;
+    const proposal = options.patchPaths !== undefined || assertion || sourceLine;
     writeFileSync(instructionsFile,
-      (options.testAppend ? "Return only the three-line TypeScript Jest assertion requested. Do not call any tools. " :
-       options.regexLine ? "Return only the replacement regex source line. Do not use tools, fences or explanations. " :
+      (assertion ? "Return only the requested TypeScript test block. Do not call any tools. " :
+       sourceLine ? "Return only the replacement source line. Do not use tools, fences or explanations. " :
        proposal ? "You are a coding worker. Return a valid git unified diff starting with diff --git only. No explanation. " :
         "You are a coding worker. Use apply_patch to edit only the files named in the task. ") +
       "Use the code context supplied in the task. Preserve other behavior and finish after the requested edit. " +
@@ -401,9 +428,11 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
           const answer: unknown = JSON.parse(result.stdout).final_text;
           const applied = options.testAppend
             ? appendGeneratedTest(root, options.testAppend, answer)
-            : options.regexLine ? replaceGeneratedRegex(root, options.regexLine, answer)
+            : options.testBlock ? appendGeneratedBlock(root, options.testBlock, answer)
+              : options.regexLine ? replaceGeneratedRegex(root, options.regexLine, answer)
+              : options.offsetLine ? replaceGeneratedOffset(root, options.offsetLine, answer)
               : applyGeneratedPatch(root, home, options.patchPaths!, answer);
-          if (!applied) return { ...base, reason: options.testAppend ? "assertion_policy_rejected" : "invalid_patch" };
+          if (!applied) return { ...base, reason: assertion ? "assertion_policy_rejected" : "invalid_patch" };
         }
         return { ...base, status: "succeeded" };
       }

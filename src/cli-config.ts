@@ -33,4 +33,3 @@ export function configureTirionHome(home: string, worker: TirionRoute) {
   ].join("\n"), { mode: 0o600 });
   return home;
 }
-

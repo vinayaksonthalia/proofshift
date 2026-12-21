@@ -61,6 +61,10 @@ export class GitHubForkError extends Error {
 
 function fail(code: string): never { throw new GitHubForkError(code); }
 
+const DATE_UPSTREAM = 'knowledgecode/date-and-time';
+const DATE_FORK = 'vinayaksonthalia/date-and-time';
+const DATE_REVISION = 'e991f0cc06bd24da41227cd1859edcb8b92f2f42';
+const DATE_FILES = ['src/parser.ts', 'tests/parse.spec.ts'];
 const HEX40 = /^[0-9a-f]{40}$/;
 
 function sanitize(e: unknown): never {
@@ -118,6 +122,10 @@ export class GitHubFork {
     return `${this.owner}/${this.repo}`.toLowerCase();
   }
 
+  private get baseBranch(): string {
+    return this.upstream.toLowerCase() === DATE_UPSTREAM ? 'master' : 'main';
+  }
+
   private async api<T = any>(path: string, init: { method?: string; body?: unknown } = {}): Promise<{ ok: boolean; status: number; json: T | null }> {
     const url = API + path;
     try {
@@ -151,14 +159,14 @@ export class GitHubFork {
     if (typeof j.full_name !== 'string' || j.full_name.toLowerCase() !== `${this.owner}/${this.repo}`.toLowerCase()) fail('repo_mismatch');
     if (typeof j.owner?.login !== 'string' || j.owner.login.toLowerCase() !== this.owner.toLowerCase()) fail('owner_mismatch');
     if (j.archived !== false || j.disabled !== false) fail('repo_unavailable');
-    if (j.default_branch !== 'main') fail('default_branch_not_main');
+    if (j.default_branch !== this.baseBranch) fail('default_branch_not_main');
     if (j.fork !== true || typeof j.parent?.full_name !== 'string') fail('not_a_fork');
     if (j.parent.full_name.toLowerCase() !== this.upstream.toLowerCase()) fail('upstream_mismatch');
     if (j.parent.full_name.toLowerCase() === j.full_name.toLowerCase()) fail('self_fork');
     return { defaultBranch: j.default_branch, fork: true, parent: j.parent.full_name };
   }
 
-  async readHead(branch = 'main'): Promise<string> {
+  async readHead(branch = this.baseBranch): Promise<string> {
     try {
       await this.verifyForkRepo();
       const r = await this.api<any>(this.repoPath(`/git/ref/heads/${encodeBranch(branch)}`));
@@ -208,12 +216,12 @@ export class GitHubFork {
     return { sha, tree: j.tree.sha, parents: j.parents.map((p: any) => p.sha as string) };
   }
 
-  private async readMain(): Promise<string> {
-    return this.readHead('main');
+  private async readBase(): Promise<string> {
+    return this.readHead();
   }
 
   private async listPRs(branch: string): Promise<any[]> {
-    const q = `state=all&head=${encodeURIComponent(this.owner + ':' + branch)}&base=main&per_page=100`;
+    const q = `state=all&head=${encodeURIComponent(this.owner + ':' + branch)}&base=${this.baseBranch}&per_page=100`;
     const r = await this.api<any[]>(this.repoPath(`/pulls?${q}`));
     if (!r.ok || !Array.isArray(r.json) || r.json.length >= 100) fail('pr_list_unreadable');
     return r.json;
@@ -228,7 +236,7 @@ export class GitHubFork {
   private validatePR(j: any, branch: string, candidateSha: string, baseSha: string): number {
     if (j.draft !== true || j.state !== 'open' || j.merged === true) fail('pr_not_open_draft');
     if (j.head?.ref !== branch || j.head?.sha !== candidateSha) fail('pr_head_mismatch');
-    if (j.base?.ref !== 'main' || j.base?.sha !== baseSha) fail('pr_base_mismatch');
+    if (j.base?.ref !== this.baseBranch || j.base?.sha !== baseSha) fail('pr_base_mismatch');
     const fork = `${this.owner}/${this.repo}`.toLowerCase();
     for (const data of [j.head, j.base]) {
       if (typeof data.repo?.full_name !== 'string' || data.repo.full_name.toLowerCase() !== fork) fail('pr_repo_mismatch');
@@ -261,11 +269,16 @@ export class GitHubFork {
       if (typeof input.title !== 'string' || input.title.trim().length === 0 || typeof input.body !== 'string') fail('title_invalid');
       if (typeof input.baseSha !== 'string' || !HEX40.test(input.baseSha)) fail('basesha_invalid');
       if (!Array.isArray(input.files) || input.files.length === 0) fail('files_invalid');
+      const ms = this.upstream.toLowerCase() === 'vercel/ms';
+      const date = this.upstream.toLowerCase() === DATE_UPSTREAM && this.destination === DATE_FORK &&
+        input.baseSha === DATE_REVISION && input.files.length === DATE_FILES.length;
+      if (!ms && !date) fail('publication_target_not_authorized');
+      const allowedPaths = ms ? ['src/index.ts', 'src/parse.test.ts'] : DATE_FILES;
       const paths = new Set<string>();
       const expected = new Map<string, string>();
       for (const f of input.files) {
         if (!f || typeof f.path !== 'string' || !safeRelPath(f.path)) fail('filepath_invalid');
-        if (this.upstream.toLowerCase() !== 'vercel/ms' || !['src/index.ts', 'src/parse.test.ts'].includes(f.path)) fail('filepath_not_authorized');
+        if (!allowedPaths.includes(f.path)) fail('filepath_not_authorized');
         if (typeof f.content !== 'string') fail('filecontent_invalid');
         if (paths.has(f.path)) fail('filepath_duplicate');
         paths.add(f.path);
@@ -273,7 +286,7 @@ export class GitHubFork {
       }
 
       await this.verifyTokenOwner();
-      if ((await this.readMain()) !== input.baseSha) fail('main_moved');
+      if ((await this.readBase()) !== input.baseSha) fail('main_moved');
 
       // Base commit and tree
       const baseCommit = await this.readCommit(input.baseSha);
@@ -302,8 +315,8 @@ export class GitHubFork {
       const branch = 'falsegreen/candidate-' + createHash('sha256').update(key).digest('hex');
       const refPath = `refs/heads/${branch}`;
 
-      // Recheck main before any mutation
-      if ((await this.readMain()) !== input.baseSha) fail('main_moved');
+      // Recheck the base before any mutation
+      if ((await this.readBase()) !== input.baseSha) fail('main_moved');
 
       // Existing branch?
       let candidateSha = await this.readRef(branch);
@@ -325,8 +338,8 @@ export class GitHubFork {
         // Verify the created tree before referencing it.
         this.verifyTree(await this.readTree(newTreeSha), baseTree, expected);
 
-        // Re-read main before commit
-        if ((await this.readMain()) !== input.baseSha) fail('main_moved');
+        // Re-read the base before commit
+        if ((await this.readBase()) !== input.baseSha) fail('main_moved');
 
         // Create commit
         const cc = await this.api<any>(this.repoPath('/git/commits'), {
@@ -340,8 +353,8 @@ export class GitHubFork {
         const vc = await this.readCommit(createdSha);
         if (vc.tree !== newTreeSha || vc.parents.length !== 1 || vc.parents[0] !== input.baseSha) fail('commit_verify_failed');
 
-        // Re-read main before ref write
-        if ((await this.readMain()) !== input.baseSha) fail('main_moved');
+        // Re-read the base before ref write
+        if ((await this.readBase()) !== input.baseSha) fail('main_moved');
 
         // Reconcile ambiguous create responses through the ref; never force an update.
         let createSucceeded = false;
@@ -360,23 +373,23 @@ export class GitHubFork {
       if (candidateCommit.parents.length !== 1 || candidateCommit.parents[0] !== input.baseSha) fail('branch_parent_mismatch');
       this.verifyTree(await this.readTree(candidateCommit.tree), baseTree, expected);
 
-      // Recheck main and branch
-      if ((await this.readMain()) !== input.baseSha) fail('main_moved');
+      // Recheck the base and branch
+      if ((await this.readBase()) !== input.baseSha) fail('main_moved');
       if (await this.readRef(branch) !== candidateSha) fail('branch_verify_failed');
 
       // Reconcile an existing PR (including a concurrent create) before returning.
       let prs = await this.listPRs(branch);
       if (prs.length === 0) {
-        if (await this.readMain() !== input.baseSha || await this.readRef(branch) !== candidateSha) fail('head_moved');
+        if (await this.readBase() !== input.baseSha || await this.readRef(branch) !== candidateSha) fail('head_moved');
         try {
-          await this.api(this.repoPath('/pulls'), { method: 'POST', body: { title: input.title, body: input.body, head: branch, base: 'main', draft: true } });
+          await this.api(this.repoPath('/pulls'), { method: 'POST', body: { title: input.title, body: input.body, head: branch, base: this.baseBranch, draft: true } });
         } catch { /* verify through the fresh list below */ }
         prs = await this.listPRs(branch);
       } else reused = true;
       if (prs.length !== 1) fail('pr_not_unique');
       const prNumber = this.validatePR(prs[0], branch, candidateSha, input.baseSha);
       if (this.validatePR(await this.readPR(prNumber), branch, candidateSha, input.baseSha) !== prNumber) fail('pr_mismatch');
-      if (await this.readMain() !== input.baseSha || await this.readRef(branch) !== candidateSha) fail('head_moved');
+      if (await this.readBase() !== input.baseSha || await this.readRef(branch) !== candidateSha) fail('head_moved');
 
       return {
         branch, sha: candidateSha, pullRequest: prNumber,
@@ -394,12 +407,12 @@ export class GitHubFork {
     if (c.prUrl !== `https://github.com/${this.owner}/${this.repo}/pull/${c.pullRequest}`) fail('pr_url_mismatch');
 
     await this.verifyForkRepo();
-    const baseSha = await this.readMain();
+    const baseSha = await this.readBase();
     const commit = await this.readCommit(c.sha);
     if (commit.parents.length !== 1 || commit.parents[0] !== baseSha) fail('candidate_parent_mismatch');
 
     const currentHead = async (): Promise<string> => {
-      if (await this.readMain() !== baseSha) fail('main_moved');
+      if (await this.readBase() !== baseSha) fail('main_moved');
       const pr = await this.readPR(c.pullRequest);
       if (this.validatePR(pr, c.branch, c.sha, baseSha) !== c.pullRequest) fail('pr_mismatch');
       const sha = await this.readRef(c.branch);

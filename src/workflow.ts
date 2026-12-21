@@ -3,6 +3,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { runEngineer } from "./agents.ts";
 import { planInvestigation, buildHeldOutPatch, type InvestigationCandidate } from "./investigation.ts";
+import { planDateInvestigation } from "./date-investigation.ts";
+import { dateCandidateHooks } from "./workflow-date.ts";
+import { verifyDateOffsetRefactor } from "./date-refactor.ts";
 import { verifyMutation, type MutationTarget } from "./mutation.ts";
 import { GitHubForkError, type CheckAppRef, type GitHubFork } from "./github.ts";
 import { verifyGuardedRefactor } from "./refactor.ts";
@@ -27,6 +30,7 @@ export type WorkflowOptions = {
   maxAttempts?: number;
   maxRefactorAttempts?: number;
   memoryPath?: string;
+  testsOnly?: boolean;
   publication?: {
     fork: GitHubFork;
     write: boolean;
@@ -51,9 +55,18 @@ export function isExactChallenger(base: string, changed: string, candidate: Inve
 
 export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint> {
   const { repositoryPath, runDir, target, issueKey, sonarBranch, sonar, workerRoute, agentRoute, signal } = options;
-  const candidates = planInvestigation({ repositoryPath, target });
-  const candidate = options.candidateId ? candidates.find(item => item.id === options.candidateId) : candidates[0];
+  const select = <T extends { id: string }>(candidates: T[]) =>
+    options.candidateId ? candidates.find(item => item.id === options.candidateId) : candidates[0];
+  const msCandidate = target.id === "ms" ? select(planInvestigation({ repositoryPath, target })) : undefined;
+  const selectedDate = target.id === "date-and-time" ? select(planDateInvestigation({ repositoryPath, target })) : undefined;
+  const dateCandidate = selectedDate && dateCandidateHooks(selectedDate);
+  const candidate = msCandidate ?? dateCandidate;
   if (!candidate) throw new Error("Unknown investigation candidate");
+  if (dateCandidate?.issueKey && dateCandidate.issueKey !== issueKey) throw new Error("Finding key does not match candidate");
+  const finding = dateCandidate?.finding ?? {
+    rule: "typescript:S8786", path: candidate.target.mutation.path, line: candidate.target.mutation.line,
+  };
+  const supportsRefactor = Boolean(msCandidate || finding.rule === "typescript:S7767");
   const attemptsLimit = options.maxAttempts ?? candidate.maxAttempts;
   if (!Number.isInteger(attemptsLimit) || attemptsLimit < 1 || attemptsLimit > candidate.maxAttempts) {
     throw new Error("Invalid attempt limit");
@@ -66,7 +79,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
   const revision = target.revision;
   const run = openRun(runDir, {
     targetId: target.id, revision, candidateId: candidate.id, issueKey, sonarBranch,
-    configHash: digest(JSON.stringify({ target, attemptsLimit })),
+    configHash: digest(JSON.stringify({ target, attemptsLimit, ...(options.testsOnly ? { testsOnly: true } : {}) })),
   });
   const { state } = run;
   const request = { repositoryPath, target: candidate.target };
@@ -84,8 +97,8 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
         case "baseline": {
           const baseline = await sonar.readBaseline({ branch: sonarBranch, sha: revision, issueKey });
           const issue = baseline.issues.find(issue => issue.key === issueKey);
-          if (baseline.sha !== revision || issue?.rule !== "typescript:S8786" ||
-              issue.path !== target.mutation.path || issue.line !== target.mutation.line ||
+          if (baseline.sha !== revision || issue?.rule !== finding.rule ||
+              issue.path !== finding.path || issue.line !== finding.line ||
               !["OPEN", "CONFIRMED", "REOPENED"].includes(issue.status)) {
             defer("baseline_finding_mismatch");
             break;
@@ -104,7 +117,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             ...agent, role: "investigator",
             evidence: {
               baseline: state.baseline, experiment: state.survivor, witness: candidate.witness, mutation: candidate.target.mutation,
-              scope: "The registered finding and mutation share the same parser expression and pinned line. The proposed test protects an existing documented conversion before refactoring that expression. The fresh independent replay will check the witness before any tests-improved decision.",
+              scope: "The registered finding and mutation are bound to the same pinned source. The proposed test protects the documented contract. The fresh independent replay will check the witness before any tests-improved decision.",
             },
           });
           if (signal?.aborted) break;
@@ -122,9 +135,18 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
           let patch: string | undefined;
           try {
             patch = await withScratch(repositoryPath, revision, async workspacePath => {
+              if (dateCandidate) {
+                const result = await dateCandidate.runChallenger(workspacePath, {
+                  tirionHome: options.tirionHome, executable: options.tirionExecutable, route: workerRoute, signal,
+                });
+                attempt.worker = result.worker;
+                if (result.accepted) return capturePatch(workspacePath, candidate.target.testPaths);
+                return;
+              }
+              if (!msCandidate) return;
               const fullPath = join(workspacePath, testPath);
               const testSource = readFileSync(fullPath, "utf8");
-              const assertion = { path: testPath, title: candidate.challengerTestName, ...candidate.witness };
+              const assertion = { path: testPath, title: candidate.challengerTestName, ...msCandidate.witness };
               const prompt = [
                 "Write one top-level TypeScript Jest test that checks the documented millisecond conversion of " +
                   JSON.stringify(assertion.input) + " with exact numeric expected value " + assertion.expected + ".",
@@ -137,7 +159,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
                 prompt, testAppend: assertion, route: workerRoute, signal,
               });
               if (attempt.worker.status !== "succeeded") return;
-              if (!isExactChallenger(testSource, readFileSync(fullPath, "utf8"), candidate)) {
+              if (!isExactChallenger(testSource, readFileSync(fullPath, "utf8"), msCandidate)) {
                 attempt.reason = "assertion_policy_rejected";
                 return;
               }
@@ -168,7 +190,10 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
         }
         case "holdout": {
           const testSource = runGit(repositoryPath, ["show", revision + ":" + testPath]);
-          state.heldOut = await verifyMutation({ ...request, ...buildHeldOutPatch(candidate, testSource) });
+          const heldOut = dateCandidate
+            ? dateCandidate.buildHeldOutPatch(testSource)
+            : buildHeldOutPatch(msCandidate!, testSource);
+          state.heldOut = await verifyMutation({ ...request, ...heldOut });
           if (state.heldOut.verdict !== "killed") defer("held_out_replay_failed");
           else run.save("verify", "held_out_replay_verified");
           break;
@@ -190,8 +215,13 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
           if (state.verifier.decision !== "accept-tests") defer(state.verifier.reason);
           else {
             state.outcome = "tests-improved";
-            state.reason = "refactor_quality_evidence_pending";
-            run.save("refactor", "verifier_accepted_tests");
+            if (options.testsOnly || !supportsRefactor) {
+              state.reason = "assertion_verified";
+              run.save("done", "verifier_accepted_tests");
+            } else {
+              state.reason = "refactor_quality_evidence_pending";
+              run.save("refactor", "verifier_accepted_tests");
+            }
           }
           break;
         }
@@ -215,7 +245,11 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
           try {
             patch = await withScratch(repositoryPath, revision, async workspacePath => {
               const sourceLine = readFileSync(join(workspacePath, path), "utf8").split("\n")[line - 1];
-              const prompt = [
+              const prompt = dateCandidate ? [
+                "Address Sonar S7767. Return only the replacement TypeScript statement on one line with no code fence.",
+                "Replace the bounded offset's bitwise truncation with Math.trunc. Keep the variable names and every other operation.",
+                sourceLine,
+              ].join("\n") : [
                 "Return only the replacement regex line, including the existing /i.exec( suffix. No Markdown or explanation.",
                 "Resolve Sonar S8786 by replacing the value group's numeric grammar with an optional minus followed by a noncapturing alternation.",
                 "First branch consumes one or more digits followed optionally by a dot and one or more digits. Second branch starts with a dot followed by one or more digits.",
@@ -224,7 +258,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
               ].join("\n");
               attempt.worker = await runTirion({
                 workspacePath, tirionHome: options.tirionHome, executable: options.tirionExecutable,
-                prompt, regexLine: { path, line }, route: workerRoute, signal,
+                prompt, ...(dateCandidate ? { offsetLine: { path, line } } : { regexLine: { path, line } }), route: workerRoute, signal,
               });
               if (attempt.worker.status === "succeeded") return capturePatch(workspacePath, [path]);
             });
@@ -232,7 +266,8 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             attempt.reason = "refactor_patch_rejected";
           }
           if (patch && !signal?.aborted) {
-            attempt.refactor = await verifyGuardedRefactor({ ...request, challengerPatch, refactorPatch: patch });
+            const verify = dateCandidate ? verifyDateOffsetRefactor : verifyGuardedRefactor;
+            attempt.refactor = await verify({ ...request, challengerPatch, refactorPatch: patch });
             if (attempt.refactor.passed) {
               attempt.patchSha256 = run.writePatch("refactor.patch", patch);
               state.refactor = { patchSha256: attempt.patchSha256, evidence: attempt.refactor };
@@ -255,7 +290,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
           const challengerPatch = run.readPatch("challenger.patch", challenger.patchSha256);
           const refactorPatch = run.readPatch("refactor.patch", refactor.patchSha256);
           const handoff = options.publication;
-          if (!handoff) return state;
+          if (!handoff || dateCandidate && candidate.id !== "compact-positive-offset") return state;
           if (state.publicationDestination && state.publicationDestination !== handoff.fork.destination) {
             throw new Error("Publication destination changed");
           }
@@ -274,8 +309,11 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
                 baseSha: revision,
                 key: digest(JSON.stringify([candidate.id, issueKey, challenger.patchSha256, refactor.patchSha256])),
                 files, write: true,
-                title: "FalseGreen: simplify the ms parser regex and protect the " + candidate.id + " regression",
-                body: "The pinned Jest suite, held-out mutation replay, and independent regex probes passed locally. " +
+                title: dateCandidate ? "Use Math.trunc for compact timezone offsets" :
+                  "FalseGreen: simplify the ms parser regex and protect the " + candidate.id + " regression",
+                body: (dateCandidate
+                  ? "Use Math.trunc to compute the hours in compact timezone offsets. Add a regression for parsing +0545 as UTC. The pinned Vitest suite and signed offset probes passed locally. "
+                  : "The pinned Jest suite, held-out mutation replay, and independent regex probes passed locally. ") +
                   "Final acceptance awaits the exact revision's GitHub check and SonarQube quality gate.",
               });
               refactor.candidateSha = state.publication.sha;
