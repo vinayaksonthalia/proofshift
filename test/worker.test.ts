@@ -151,3 +151,15 @@ test("rejects a generated Jest test containing additional statements", async con
   assert.equal(result.reason, "assertion_policy_rejected");
   assert.equal(readFileSync(join(options.workspacePath, "fixture.txt"), "utf8"), "before\n");
 });
+
+test("changes only the authorized regex line and retains its original indentation", async context => {
+  const original = String.raw`  /^(?<value>-?\d*\.?\d+) *(?<unit>milliseconds?|ms)?$/i.exec(`;
+  const replacement = String.raw`/^(?<value>-?(?:\d+(?:\.\d+)?|\.\d+)) *(?<unit>milliseconds?|ms)?$/i.exec(`;
+  const options = setup(context, { ...validReceipt, final_text: replacement }, 0, true);
+  initFixture(options.workspacePath);
+  const path = join(options.workspacePath, "fixture.txt");
+  writeFileSync(path, "prefix\n" + original + "\nsuffix\n");
+  const result = await runTirion({ ...options, regexLine: { path: "fixture.txt", line: 2 } });
+  assert.equal(result.status, "succeeded");
+  assert.equal(readFileSync(path, "utf8"), "prefix\n  " + replacement + "\nsuffix\n");
+});

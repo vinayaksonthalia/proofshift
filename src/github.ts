@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from 'node:crypto';
 import type { SonarCloud, VerifyGateResult } from './sonar.ts';
 
@@ -87,11 +88,13 @@ function encodeBranch(branch: string): string {
 }
 
 function gitBlobSha(content: string): string {
-  const buf = Buffer.from(content, 'utf8');
-  const header = Buffer.from(`blob ${buf.length}\0`, 'utf8');
-  // Match the 40-hex Git blob IDs returned by GitHub's Git Database API.
-  // The separate candidate branch identifier uses SHA-256.
-  return createHash('sha1').update(header).update(buf).digest('hex');
+  const result = spawnSync('/usr/bin/git', ['hash-object', '--no-filters', '--stdin'], {
+    cwd: '/', input: content, encoding: 'utf8', timeout: 5000, maxBuffer: 1024,
+    env: { PATH: '/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' },
+  });
+  const sha = result.stdout?.trim();
+  if (result.status !== 0 || result.error || typeof sha !== 'string' || !HEX40.test(sha)) fail('blob_hash_failed');
+  return sha;
 }
 
 interface Leaf { path: string; mode: string; type: string; sha: string; }
@@ -109,6 +112,10 @@ export class GitHubFork {
     const validName = (name: string) => typeof name === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name) && !name.includes('..');
     if (!validName(this.owner) || !validName(this.repo) || typeof this.upstream !== 'string' || this.upstream.split('/').length !== 2 || !this.upstream.split('/').every(validName) || this.upstream.toLowerCase() === `${this.owner}/${this.repo}`.toLowerCase()) fail('invalid_config');
     if (this.#token !== undefined && (typeof this.#token !== 'string' || /[\x00-\x1f\x7f]/.test(this.#token))) fail('invalid_token');
+  }
+
+  get destination(): string {
+    return `${this.owner}/${this.repo}`.toLowerCase();
   }
 
   private async api<T = any>(path: string, init: { method?: string; body?: unknown } = {}): Promise<{ ok: boolean; status: number; json: T | null }> {

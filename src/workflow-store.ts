@@ -3,6 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { PublishCandidateResult, VerifyCandidateResult } from "./github.ts";
+import type { GuardedRefactorResult } from "./refactor.ts";
 import type { AgentReceipt } from "./agents.ts";
 import type { MutationEvidence } from "./mutation.ts";
 import type { BaselineResult, VerifyGateResult } from "./sonar.ts";
@@ -20,7 +22,7 @@ export type RunIdentity = {
 const stages = ["baseline", "survivor", "investigate", "challenge", "holdout", "verify", "refactor", "gate", "done"] as const;
 export type WorkflowStage = typeof stages[number];
 export type Outcome = "tests-improved" | "verified-refactor" | "deferred";
-type Attempt = { attempt: number; worker?: TirionReceipt; mutation?: MutationEvidence; patchSha256?: string; reason?: string };
+type Attempt = { attempt: number; worker?: TirionReceipt; mutation?: MutationEvidence; refactor?: GuardedRefactorResult; patchSha256?: string; reason?: string };
 type PatchName = "challenger.patch" | "refactor.patch";
 
 export interface Checkpoint extends RunIdentity {
@@ -40,8 +42,11 @@ export interface Checkpoint extends RunIdentity {
   replay?: MutationEvidence;
   verifier?: AgentReceipt;
   refactorAttempts: Attempt[];
-  refactor?: { patchSha256: string; evidence: unknown; candidateSha?: string };
+  refactor?: { patchSha256: string; evidence: GuardedRefactorResult; candidateSha?: string };
   refactorVerifier?: AgentReceipt;
+  publicationDestination?: string;
+  publication?: PublishCandidateResult;
+  githubVerification?: VerifyCandidateResult;
   qualityGate?: VerifyGateResult;
   events: { at: string; stage: WorkflowStage; event: string; pid: number; attempt?: number }[];
 }

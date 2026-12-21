@@ -1,0 +1,36 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { assertFreeRoute, type TirionRoute } from "./worker.ts";
+
+export function route(prefix: "AGENT" | "WORKER"): TirionRoute {
+  const provider = process.env[`FALSEGREEN_${prefix}_PROVIDER`] ?? "ollama";
+  if (provider !== "ollama" && provider !== "groq" && provider !== "openrouter") throw new Error("Invalid model provider");
+  const defaults = { ollama: "gemma4:12b-mlx", groq: "openai/gpt-oss-120b", openrouter: "z-ai/glm-5.3:free" };
+  const selected = {
+    provider, model: process.env[`FALSEGREEN_${prefix}_MODEL`] || defaults[provider],
+    apiKey: provider === "groq" ? process.env.GROQ_API_KEY : provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined,
+  };
+  assertFreeRoute(selected);
+  return selected;
+}
+
+export function configureTirionHome(home: string, worker: TirionRoute) {
+  const config = join(home, "config");
+  mkdirSync(config, { recursive: true, mode: 0o700 });
+  const authorization = worker.provider === "ollama" ? 'source = "none"' :
+    'source = "environment"\nname = ' + JSON.stringify(worker.provider === "groq" ? "GROQ_API_KEY" : "OPENROUTER_API_KEY");
+  const roles = ["build", "ask", "plan", "freehand", "orchestrate", "utility"];
+  writeFileSync(join(config, "user-settings.toml"), [
+    `build_base_model_fallback = ${JSON.stringify(worker.model)}`,
+    `[provider_profiles.${worker.provider}.authentication.primary]`, authorization,
+    "[model_profiles.falsegreen]", `provider_profile = "${worker.provider}"`, `base_model = ${JSON.stringify(worker.model)}`,
+    "[roles]", ...roles.map(role => role + ' = "falsegreen"'),
+    "[routing]", "enabled = false", "judge_enabled = false",
+    "[memory]", "enabled = false", "[tools]", 'tool_descriptions = "compact_catalog"',
+    "[index]", "enabled = false", "[subagents]", "enabled = false",
+    "[telemetry]", "enabled = false", "[feedback]", "uploads_enabled = false",
+    "",
+  ].join("\n"), { mode: 0o600 });
+  return home;
+}
+

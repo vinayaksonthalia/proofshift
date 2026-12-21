@@ -1,54 +1,24 @@
 #!/usr/bin/env node
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { parseArgs } from "node:util";
+import { GitHubFork } from "./github.ts";
 import { SonarCloud } from "./sonar.ts";
 import { runWorkflow } from "./workflow.ts";
-import { assertFreeRoute, type TirionRoute } from "./worker.ts";
+import { configureTirionHome, route } from "./cli-config.ts";
 import type { MutationTarget } from "./mutation.ts";
 import type { WorkflowStage } from "./workflow-store.ts";
 
-function route(prefix: "AGENT" | "WORKER"): TirionRoute {
-  const provider = process.env[`FALSEGREEN_${prefix}_PROVIDER`] ?? "ollama";
-  if (provider !== "ollama" && provider !== "groq" && provider !== "openrouter") throw new Error("Invalid model provider");
-  const defaults = { ollama: "gemma4:12b-mlx", groq: "openai/gpt-oss-120b", openrouter: "z-ai/glm-5.3:free" };
-  const selected = {
-    provider, model: process.env[`FALSEGREEN_${prefix}_MODEL`] || defaults[provider],
-    apiKey: provider === "groq" ? process.env.GROQ_API_KEY : provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined,
-  };
-  assertFreeRoute(selected);
-  return selected;
-}
-
-function configureTirionHome(home: string, worker: TirionRoute) {
-  const config = join(home, "config");
-  mkdirSync(config, { recursive: true, mode: 0o700 });
-  const authorization = worker.provider === "ollama" ? 'source = "none"' :
-    'source = "environment"\nname = ' + JSON.stringify(worker.provider === "groq" ? "GROQ_API_KEY" : "OPENROUTER_API_KEY");
-  const roles = ["build", "ask", "plan", "freehand", "orchestrate", "utility"];
-  writeFileSync(join(config, "user-settings.toml"), [
-    `build_base_model_fallback = ${JSON.stringify(worker.model)}`,
-    `[provider_profiles.${worker.provider}.authentication.primary]`, authorization,
-    "[model_profiles.falsegreen]", `provider_profile = "${worker.provider}"`, `base_model = ${JSON.stringify(worker.model)}`,
-    "[roles]", ...roles.map(role => role + ' = "falsegreen"'),
-    "[routing]", "enabled = false", "judge_enabled = false",
-    "[memory]", "enabled = false", "[tools]", 'tool_descriptions = "compact_catalog"',
-    "[index]", "enabled = false", "[subagents]", "enabled = false",
-    "[telemetry]", "enabled = false", "[feedback]", "uploads_enabled = false",
-    "",
-  ].join("\n"), { mode: 0o600 });
-  return home;
-}
-
 const flags = parseArgs({ options: {
   repo: { type: "string" }, run: { type: "string" }, candidate: { type: "string", default: "drop-yrs" },
-  "stop-at": { type: "string" }, "max-attempts": { type: "string" }, "memory": { type: "string" },
+  "stop-at": { type: "string" }, "max-refactor-attempts": { type: "string" }, "max-attempts": { type: "string" }, "memory": { type: "string" },
+  publish: { type: "boolean" }, "sonar-task": { type: "string" },
   help: { type: "boolean", short: "h" }, "pause-for-plug-test": { type: "boolean" },
 } }).values;
 if (flags.help) {
-  console.log("Usage: npm run demo:plug-test -- --repo <local vercel/ms clone> --run <private run directory> [--candidate drop-yrs] [--stop-at <stage>]");
+  console.log("Usage: npm run investigate -- --repo <local vercel/ms clone> --run <private run directory> [--candidate drop-yrs] [--stop-at <stage>] [--publish] [--sonar-task <task ID>]");
 } else {
   let home: string | undefined;
   try {
@@ -67,13 +37,29 @@ if (flags.help) {
     process.once("SIGTERM", () => signal.abort());
     home = mkdtempSync(join(realpathSync(tmpdir()), "falsegreen-tirion-"));
     configureTirionHome(home, workerRoute);
+    let publication;
+    if (flags.publish || flags["sonar-task"]) {
+      const { GITHUB_FORK_OWNER: owner, GITHUB_FORK_REPO: repo, GITHUB_TOKEN: token,
+        GITHUB_CHECK_NAME: checkName, GITHUB_CHECK_APP_SLUG: slug, GITHUB_CHECK_APP_ID: rawId } = process.env;
+      if (!owner || !repo || (flags.publish && !token)) throw new Error("Incomplete GitHub fork configuration");
+      const id = Number(rawId);
+      if (flags["sonar-task"] && (!checkName || !slug || !Number.isSafeInteger(id) || id < 1)) {
+        throw new Error("Incomplete GitHub check configuration");
+      }
+      publication = {
+        fork: new GitHubFork({ owner, repo, upstream: "vercel/ms", token }),
+        write: flags.publish === true,
+        verification: flags["sonar-task"] && checkName && slug ? { taskId: flags["sonar-task"], checkName, checkApp: { slug, id } } : undefined,
+      };
+    }
     const state = await runWorkflow({
       repositoryPath: realpathSync(flags.repo), runDir, target, candidateId: flags.candidate,
       issueKey: process.env.TARGET_SONAR_ISSUE_KEY || "AaKVs53yzAHrD9iMT8mX",
       sonarBranch: process.env.TARGET_SONAR_BRANCH || "main",
       sonar: new SonarCloud({ projectKey, token: process.env.SONAR_TOKEN, hostUrl: process.env.SONAR_HOST_URL }),
-      agentRoute, workerRoute, tirionExecutable, tirionHome: home,
+      publication, agentRoute, workerRoute, tirionExecutable, tirionHome: home,
       signal: signal.signal, stopAt: flags["stop-at"] as WorkflowStage | undefined,
+      maxRefactorAttempts: flags["max-refactor-attempts"] === undefined ? undefined : Number(flags["max-refactor-attempts"]),
       maxAttempts: flags["max-attempts"] === undefined ? undefined : Number(flags["max-attempts"]),
       memoryPath: flags.memory ? resolve(flags.memory) : undefined,
     });
