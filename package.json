@@ -7,7 +7,8 @@
     "demo:plug-test": "node --env-file-if-exists=.env src/plug-test.ts",
     "test": "node --test test/*.test.ts",
     "investigate": "node --env-file-if-exists=.env src/cli.ts",
-    "campaign": "node --env-file-if-exists=.env src/campaign-cli.ts"
+    "campaign": "node --env-file-if-exists=.env src/campaign-cli.ts",
+    "calendar:audit": "node --env-file-if-exists=.env src/calendar-audit.ts"
   },
   "repository": {
     "type": "git",

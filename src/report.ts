@@ -500,7 +500,14 @@ function renderCandidateBody(input: MorningReportInput, prefix = '') {
 
   /* findings */
   let findingsHtml = '';
-  if (cp && isRecord(cp.baseline)) {
+  const localFinding = isRecord(cp?.localFinding) && cp.localFinding.engine === 'SonarJS ESLint' ? cp.localFinding : null;
+  if (localFinding) {
+    findingsHtml = `<p><strong>${escText(localFinding.ruleId)}</strong> at
+      <code>${escText(localFinding.path)}:${fmtNum(localFinding.line)}</code>.
+      SonarJS ESLint ${escText(localFinding.version)} screened the pinned source locally.
+      ${num(localFinding.complexityThreshold) !== null ? 'Local cyclomatic complexity threshold: ' + fmtNum(localFinding.complexityThreshold) + '.' : ''}</p>
+      ${isRecord(cp?.localOracle) ? '<p>Independent Intl transition oracle evidence:</p><pre>' + esc(JSON.stringify(cp.localOracle, null, 2)) + '</pre>' : ''}`;
+  } else if (cp && isRecord(cp.baseline)) {
     const b = cp.baseline;
     const issues = asList(b.issues).filter(isRecord);
     const issueRows = issues.map((i) => `<tr>
@@ -624,7 +631,7 @@ function renderCandidateBody(input: MorningReportInput, prefix = '') {
     <div><strong>Elapsed</strong>${elapsedBetween(startedAt, updatedAt)}</div>
   </div>
 </header>
-${section(prefix + 'finding', 'SonarQube finding', findingsHtml)}
+${section(prefix + 'finding', localFinding ? 'Local SonarJS finding' : 'SonarQube finding', findingsHtml)}
 ${section(prefix + 'mutation', 'What the passing tests missed', targetSection(input.target))}
 ${section(prefix + 'tests', 'Before and after the challenger', testsHtml + (isRecord(cp?.heldOut) ? `<h3>Held-out assertion</h3>${mutationEvidence(cp.heldOut, 'Held-out assertion')}` : notRecorded('Independent held-out assertion')) + (isRecord(cp?.replay) ? `<h3>Independent challenger replay</h3>${mutationEvidence(cp.replay, 'Independent challenger replay')}` : ''))}
 ${section(prefix + 'refactor', 'Refactor verification', refactorHtml)}

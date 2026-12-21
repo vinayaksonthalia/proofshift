@@ -1,0 +1,186 @@
+import { runEngineer } from './agents.ts';
+import type { CampaignCandidate } from './campaign.ts';
+import { buildDateTestPatch } from './date-investigation.ts';
+import { verifyMutation, type MutationEvidence, type MutationTarget } from './mutation.ts';
+import type { TirionRoute } from './worker.ts';
+import { runDateChallenger } from './workflow-date.ts';
+import { capturePatch, digest, openRun, runGit, withScratch } from './workflow-store.ts';
+
+export type LocalFinding = {
+  engine: 'SonarJS ESLint';
+  version: string;
+  ruleId: string;
+  path: string;
+  line: number;
+  complexityThreshold?: number;
+};
+export type LocalInvestigationItem = {
+  candidate: CampaignCandidate;
+  target: MutationTarget;
+  localFinding: LocalFinding;
+  witness: readonly string[];
+  heldOut: readonly string[];
+  oracle?: unknown;
+  testFunction?: 'it' | 'test';
+};
+export type LocalAgentOptions = {
+  investigator: TirionRoute;
+  worker: TirionRoute;
+  tirionHome: string;
+  executable: string;
+};
+export type LocalVerification = (
+  request: Parameters<typeof verifyMutation>[0],
+  context: { runDir: string; phase: 'survivor' | 'challenger' | 'holdout' | 'replay'; signal: AbortSignal },
+) => Promise<MutationEvidence>;
+
+function summarizeMutation(evidence: MutationEvidence | undefined) {
+  if (!evidence) return;
+  return {
+    targetId: evidence.targetId, revision: evidence.revision, verdict: evidence.verdict, reason: evidence.reason,
+    phaseResults: Object.fromEntries(Object.entries(evidence.phaseResults).map(([phase, results]) => [phase, {
+      suites: results.length,
+      passed: results.filter(suite => suite.status === 'passed').length,
+      assertionFailures: results.filter(suite => suite.status === 'assertion-failure').length,
+      errors: results.filter(suite => suite.status === 'error').length,
+      totalTests: results.reduce((count, suite) => count + suite.totalTests, 0),
+      failedTests: results.reduce((count, suite) => count + suite.failedTests, 0),
+      skippedTests: results.reduce((count, suite) => count + (suite.skippedTests ?? 0), 0),
+      suiteElapsedMs: results.reduce((ms, suite) => ms + suite.elapsedMs, 0),
+      failures: results.filter(suite => suite.status !== 'passed').slice(0, 4).map(suite => ({
+        name: suite.name, status: suite.status, failedTestNames: suite.failedTestNames,
+        failedTests: suite.failedTests,
+      })),
+    }])),
+  };
+}
+
+export async function runLocalInvestigation({
+  item, repositoryPath, runDir, signal, agents, verify = verifyMutation, configHash, maxAttempts = 3,
+}: {
+  item: LocalInvestigationItem;
+  repositoryPath: string;
+  runDir: string;
+  signal: AbortSignal;
+  agents: LocalAgentOptions;
+  verify?: LocalVerification;
+  /** Existing calendar checkpoint identity when upgrading a previously created local campaign. */
+  configHash?: string;
+  maxAttempts?: number;
+}) {
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 3) throw new Error('Invalid local attempt limit');
+  const { target, localFinding, witness, heldOut, candidate, oracle, testFunction } = item;
+  if (target.id !== candidate.targetId || target.revision !== candidate.revision ||
+      target.mutation.path !== localFinding.path || localFinding.engine !== 'SonarJS ESLint') {
+    throw new Error('Invalid local investigation identity');
+  }
+  const run = openRun(runDir, {
+    ...candidate, configHash: configHash ?? digest(JSON.stringify({
+      item, maxAttempts, mode: 'local-agents', investigator: [agents.investigator.provider, agents.investigator.model],
+      worker: [agents.worker.provider, agents.worker.model],
+    })), issueKey: localFinding.ruleId, sonarBranch: 'local-audit',
+  });
+  const state = run.state as typeof run.state & { localFinding?: LocalFinding; localOracle?: unknown };
+  const request = { target, repositoryPath };
+  const challengerTestName = 'local calendar witness ' + candidate.candidateId;
+  const agent = { runDir, route: agents.investigator, signal };
+  const defer = (reason: string) => {
+    state.reason = reason;
+    state.outcome = 'deferred';
+    run.save('done', 'local_audit_completed');
+  };
+  try {
+    while (state.stage !== 'done' && !signal.aborted) {
+      switch (state.stage) {
+        case 'baseline':
+          state.localFinding = localFinding;
+          if (oracle) state.localOracle = oracle;
+          run.save('survivor', 'local_sonarjs_finding_verified');
+          break;
+        case 'survivor':
+          state.survivor = await verify(request, { runDir, phase: 'survivor', signal });
+          if (signal.aborted) break;
+          if (state.survivor.verdict === 'survived') run.save('investigate', 'local_survivor_reproduced');
+          else defer('Mutation did not pass the unchanged suite.');
+          break;
+        case 'investigate':
+          state.investigator = await runEngineer({
+            ...agent, role: 'investigator',
+            evidence: { localFinding, oracle, mutation: target.mutation, experiment: summarizeMutation(state.survivor),
+              witness, scope: 'Local SonarJS evidence only. Judge survival and whether the proposed independent contract witness supports strengthening. Cloud acceptance is excluded.' },
+          });
+          if (signal.aborted) break;
+          if (state.survivor?.verdict !== 'survived') defer('Mutation did not pass the unchanged suite.');
+          else if (!witness.length || !heldOut.length) defer('Local independent contract witnesses are missing.');
+          else if (state.investigator.decision === 'strengthen') run.save('challenge', 'local_investigator_delegated');
+          else defer(state.investigator.reason);
+          break;
+        case 'challenge': {
+          if (state.challengerAttempts.length >= maxAttempts) { defer('Local challenger attempts exhausted.'); break; }
+          const attempt = { attempt: state.challengerAttempts.length + 1 } as typeof state.challengerAttempts[number];
+          state.challengerAttempts.push(attempt);
+          run.save('challenge', 'local_challenger_started', attempt.attempt);
+          let patch: string | undefined;
+          try {
+            patch = await withScratch(repositoryPath, target.revision, async workspacePath => {
+              const result = await runDateChallenger({ target, witness, challengerTestName, testFunction }, workspacePath, {
+                tirionHome: agents.tirionHome, executable: agents.executable, route: agents.worker, signal,
+              });
+              attempt.worker = result.worker;
+              return result.accepted ? capturePatch(workspacePath, target.testPaths) : undefined;
+            });
+          } catch {
+            attempt.reason = 'local_challenger_patch_rejected';
+          }
+          if (signal.aborted) break;
+          if (!patch) { run.save('challenge', 'local_challenger_rejected', attempt.attempt); break; }
+          const mutation = await verify({ ...request, challengerPatch: patch, challengerTestName }, { runDir, phase: 'challenger', signal });
+          if (signal.aborted) break;
+          attempt.mutation = mutation;
+          if (mutation.verdict === 'killed') {
+            const patchSha256 = run.writePatch('challenger.patch', patch);
+            state.challenger = { mutation, patchSha256 };
+            attempt.patchSha256 = patchSha256;
+            run.save('holdout', 'local_witness_verified');
+          } else defer('Local witness did not demonstrate an assertion-specific kill.');
+          break;
+        }
+        case 'holdout': {
+          if (state.challenger?.mutation.verdict !== 'killed') throw new Error('Verified local witness missing');
+          run.readPatch('challenger.patch', state.challenger.patchSha256);
+          const path = target.testPaths[0];
+          const source = runGit(repositoryPath, ['show', target.revision + ':' + path]);
+          const challenge = buildDateTestPatch(path, 'local calendar holdout ' + candidate.candidateId, heldOut, source, testFunction);
+          state.heldOut = await verify({ ...request, ...challenge }, { runDir, phase: 'holdout', signal });
+          if (signal.aborted) break;
+          if (state.heldOut.verdict !== 'killed') defer('Separate local assertion did not reproduce the gap.');
+          else run.save('verify', 'local_holdout_verified');
+          break;
+        }
+        case 'verify': {
+          if (!state.challenger || state.heldOut?.verdict !== 'killed') throw new Error('Local verified evidence missing');
+          const challengerPatch = run.readPatch('challenger.patch', state.challenger.patchSha256);
+          state.replay = await verify({ ...request, challengerPatch, challengerTestName }, { runDir, phase: 'replay', signal });
+          if (signal.aborted) break;
+          if (state.replay.verdict !== 'killed') { defer('Local independent replay failed.'); break; }
+          state.verifier = await runEngineer({
+            ...agent, role: 'verifier',
+            evidence: { localFinding, oracle, challenger: summarizeMutation(state.challenger.mutation), challengerPatch,
+              replay: summarizeMutation(state.replay), heldOut: summarizeMutation(state.heldOut),
+              scope: 'Local test evidence only. Cloud acceptance is excluded.' },
+          });
+          if (signal.aborted) break;
+          defer(state.verifier.decision === 'accept-tests'
+            ? 'Independent agent accepted local test evidence; Cloud acceptance is pending.'
+            : state.verifier.reason);
+          break;
+        }
+        default:
+          throw new Error('Unexpected local investigation checkpoint stage');
+      }
+    }
+    return state;
+  } finally {
+    run.close();
+  }
+}

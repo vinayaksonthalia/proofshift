@@ -139,15 +139,13 @@ export function buildDateChallengerPrompt(candidate: DateInvestigationCandidate,
   ].join('\n');
 }
 
-export function buildDateHeldOutPatch(candidate: DateInvestigationCandidate, testSource: string) {
+export function buildDateTestPatch(path: string, challengerTestName: string, statements: readonly string[], testSource: string, testFunction: 'test' | 'it' = 'test') {
   if (!testSource.endsWith('\n')) throw new Error('Date-and-time tests must end with a newline');
   const lines = testSource.slice(0, -1).split('\n');
-  const path = candidate.target.testPaths[0];
-  const challengerTestName = 'independent date-and-time contract: ' + candidate.id;
-  if (testSource.includes(challengerTestName)) throw new Error('Duplicate held-out test');
-  const asyncKeyword = candidate.heldOut.some(line => line.includes('await ')) ? 'async ' : '';
-  const addition = ['', 'test(' + JSON.stringify(challengerTestName) + ', ' + asyncKeyword + '() => {',
-    ...candidate.heldOut.map(line => '  ' + line), '});'];
+  if (testSource.includes(challengerTestName)) throw new Error('Duplicate challenger test');
+  const asyncKeyword = statements.some(line => line.includes('await ')) ? 'async ' : '';
+  const addition = ['', testFunction + '(' + JSON.stringify(challengerTestName) + ', ' + asyncKeyword + '() => {',
+    ...statements.map(line => '  ' + line), '});'];
   return {
     challengerTestName,
     challengerPatch: [
@@ -156,4 +154,9 @@ export function buildDateHeldOutPatch(candidate: DateInvestigationCandidate, tes
       ' ' + lines.at(-1), ...addition.map(line => '+' + line), '',
     ].join('\n'),
   };
+}
+
+export function buildDateHeldOutPatch(candidate: DateInvestigationCandidate, testSource: string) {
+  return buildDateTestPatch(candidate.target.testPaths[0], 'independent date-and-time contract: ' + candidate.id,
+    candidate.heldOut, testSource);
 }

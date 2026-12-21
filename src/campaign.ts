@@ -168,8 +168,12 @@ export async function runCampaign(options: CampaignOptions): Promise<CampaignSta
       return true;
     };
 
-    save(state.events.length ? 'campaign_resumed' : 'campaign_started');
     try {
+      if (state.entries.every(entry => entry.status === 'done' || entry.status === 'failed')) {
+        for (const entry of state.entries) reconcile(entry, readChild(root, entry));
+        return state;
+      }
+      save(state.events.length ? 'campaign_resumed' : 'campaign_started');
       for (const entry of state.entries) {
         if (signal?.aborted) break;
         if (reconcile(entry, readChild(root, entry)) || entry.status === 'failed') continue;
