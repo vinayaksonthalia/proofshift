@@ -154,7 +154,8 @@ test('publishes only a deterministic fork candidate and own draft PR, reuses exa
   const first = await m.client.publishCandidate(input);
   assert.equal(first.sha, candidateSha);
   assert.equal(first.pullRequest, 17);
-  assert.match(first.branch, /^falsegreen\/candidate-[0-9a-f]{64}$/);
+  const stableKey = JSON.stringify({ baseSha, files: [{ content, path }], key: input.key });
+  assert.equal(first.branch, 'falsegreen/candidate-' + createHash('sha256').update(stableKey).digest('hex'));
   assert.equal(first.prUrl, `https://github.com/${forkName}/pull/17`);
   assert.equal(first.reused, false);
   assert.equal(m.writes().length, 4);

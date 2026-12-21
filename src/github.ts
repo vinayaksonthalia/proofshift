@@ -89,14 +89,9 @@ function encodeBranch(branch: string): string {
 function gitBlobSha(content: string): string {
   const buf = Buffer.from(content, 'utf8');
   const header = Buffer.from(`blob ${buf.length}\0`, 'utf8');
-  return createHash('sha1').update(Buffer.concat([header, buf])).digest('hex');
-}
-
-function canonicalJson(v: unknown): string {
-  if (v === null || typeof v !== 'object') return JSON.stringify(v);
-  if (Array.isArray(v)) return '[' + v.map(canonicalJson).join(',') + ']';
-  const o = v as Record<string, unknown>;
-  return '{' + Object.keys(o).sort().map(k => JSON.stringify(k) + ':' + canonicalJson(o[k])).join(',') + '}';
+  // Match the 40-hex Git blob IDs returned by GitHub's Git Database API.
+  // The separate candidate branch identifier uses SHA-256.
+  return createHash('sha1').update(header).update(buf).digest('hex');
 }
 
 interface Leaf { path: string; mode: string; type: string; sha: string; }
@@ -293,13 +288,11 @@ export class GitHubFork {
       if (changes === 0) fail('no_effective_changes');
 
       // Deterministic branch
-      const branch = 'falsegreen/candidate-' + createHash('sha256').update(
-        Buffer.from(canonicalJson({
-          baseSha: input.baseSha, key: input.key,
-          files: input.files.map(f => ({ path: f.path, content: f.content }))
-            .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
-        }), 'utf8')
-      ).digest('hex');
+      const orderedFiles = input.files.map(({ content, path }) => ({ content, path }))
+        .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+      // Fixed property order preserves candidate identifiers across machines and retries.
+      const key = JSON.stringify({ baseSha: input.baseSha, files: orderedFiles, key: input.key });
+      const branch = 'falsegreen/candidate-' + createHash('sha256').update(key).digest('hex');
       const refPath = `refs/heads/${branch}`;
 
       // Recheck main before any mutation
