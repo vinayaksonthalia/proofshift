@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
+import { investigatorSource, summarizeMutation } from "./agent-evidence.ts";
 import { runEngineer } from "./agents.ts";
 import { planInvestigation, buildHeldOutPatch, buildChallengerPrompt } from "./investigation.ts";
 import { planDateInvestigation } from "./date-investigation.ts";
-import { dateCandidateHooks, dateChallengerContext } from "./workflow-date.ts";
+import { dateCandidateHooks } from "./workflow-date.ts";
 import { verifyDateOffsetRefactor } from "./date-refactor.ts";
 import { verifyMutation, type MutationTarget } from "./mutation.ts";
 import { GitHubForkError, type CheckAppRef, type GitHubFork } from "./github.ts";
@@ -98,23 +99,15 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
           else run.save("investigate", "survivor_reproduced");
           break;
         case "investigate": {
-          const source = await withScratch(repositoryPath, revision, async workspacePath => {
-            if (dateCandidate) {
-              const context = dateChallengerContext(candidate.target, workspacePath);
-              return { source: context.source, contract: context.contract };
-            }
-            return {
-              source: readFileSync(join(workspacePath, candidate.target.mutation.path), "utf8").split("\n").slice(0, 148).join("\n"),
-              contract: readFileSync(join(workspacePath, "README.md"), "utf8").slice(0, 4000),
-            };
-          });
+          const source = await withScratch(repositoryPath, revision, async workspacePath =>
+            investigatorSource(candidate.target, workspacePath));
           state.investigator = await runEngineer({
             ...agent, role: "investigator",
             evidence: {
               finding, revision, experimentVerdict: state.survivor?.verdict, mutation: candidate.target.mutation,
               scope: "The finding and mutation are bound to the same pinned source. A survived verdict confirms unchanged tests pass on pristine and mutated source. A mutation probes a gap in the area flagged for review. It need not fix or reproduce the Sonar finding.",
             },
-            evidenceSections: { finding: state.baseline, execution: state.survivor, source },
+            evidenceSections: { finding: state.baseline, execution: summarizeMutation(state.survivor), source },
           });
           if (signal?.aborted) break;
           if (state.investigator.decision !== "strengthen") defer(state.investigator.reason);
@@ -202,7 +195,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
           }
           state.verifier = await runEngineer({
             ...agent, role: "verifier",
-            evidence: { challenger, challengerPatch, replay: state.replay, heldOut: state.heldOut, mutation: candidate.target.mutation, finding },
+            evidence: { challenger: summarizeMutation(challenger.mutation), challengerPatch, replay: summarizeMutation(state.replay), heldOut: summarizeMutation(state.heldOut), mutation: candidate.target.mutation, finding },
           });
           if (signal?.aborted) break;
           if (state.verifier.decision !== "accept-tests") defer(state.verifier.reason);
@@ -332,8 +325,8 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             const checked = await handoff.fork.verifyCandidate(submission);
             const receipt = await runEngineer({
               ...agent, role: "refactor-verifier",
-              evidence: { refactorPatch, challengerPatch, refactor: refactor.evidence, replay: state.replay,
-                heldOut: state.heldOut, publication: state.publication, candidateChecks: checked },
+              evidence: { refactorPatch, challengerPatch, refactor: refactor.evidence, replay: summarizeMutation(state.replay),
+                heldOut: summarizeMutation(state.heldOut), publication: state.publication, candidateChecks: checked },
             });
             if (signal?.aborted) return state;
             const confirmed = await handoff.fork.verifyCandidate(submission);
