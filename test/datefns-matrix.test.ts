@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { dateFnsVerification } from '../src/datefns-matrix.ts';
 import { dateFnsCaseKey } from '../src/datefns-probes.ts';
+import { calendarContractAssertions, tokenContractAssertions } from '../src/datefns-followup-probes.ts';
 import { digest, runGit } from '../src/workflow-store.ts';
 
 const testPath = 'pkgs/core/src/example/test.ts';
@@ -18,6 +19,25 @@ test('holding out a reversed date pair requires a different input', () => {
   const reversed = `expect(formatDistance(new TZDate(0, 'UTC'), new TZDate(1000, 'UTC'))).toBe("1 second ago");`;
   assert.equal(dateFnsCaseKey(first), dateFnsCaseKey(reversed));
   assert.notEqual(dateFnsCaseKey(first), dateFnsCaseKey(reversed.replace('1000', '2000')));
+  const parse = 'expect(+parse("2024-366", "yyyy-DDD", new UTCDate(1000))).toBe(1);';
+  assert.equal(dateFnsCaseKey(parse), dateFnsCaseKey(parse.replace('1000', '2000')));
+  assert.notEqual(dateFnsCaseKey(parse), dateFnsCaseKey(parse.replace('2024-366', '2020-366')));
+});
+
+test('follow-up corpora describe distinct documented input cases with syntactically valid assertions', () => {
+  for (const [build, names] of [
+    [calendarContractAssertions, ['addMonths', 'differenceInBusinessDays', 'set', 'eachMonthOfInterval',
+      'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration', 'getOverlappingDaysInIntervals']],
+    [tokenContractAssertions, ['parse', 'format']],
+  ] as const) {
+    for (const helper of names) {
+      const assertions = build(helper);
+      assert.ok(assertions.length > 10, helper);
+      assert.ok(new Set(assertions.map(dateFnsCaseKey)).size > 1);
+      assert.equal(new Set(assertions).size, assertions.length);
+      for (const statement of assertions) assert.doesNotThrow(() => new Function(statement));
+    }
+  }
 });
 
 test('checks the actual additive test on pristine code in every zone and reuses only an exact replay', async t => {
@@ -34,12 +54,14 @@ test('checks the actual additive test on pristine code in every zone and reuses 
   for (const path of [testPath, runnerPath]) mkdirSync(dirname(join(repositoryPath, path)), { recursive: true });
   writeFileSync(join(repositoryPath, testPath), 'ordinary\n');
   writeFileSync(join(repositoryPath, mutationPath), before);
+  writeFileSync(join(repositoryPath, 'pkgs/core/vitest.config.ts'), 'provider: playwright(),\nbrowser: "chromium"\n');
   writeFileSync(join(repositoryPath, runnerPath), `
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 const file = process.argv.find(arg => arg.startsWith('--reporter=')).slice('--reporter='.length);
 const { default: Reporter } = await import(pathToFileURL(file));
 const pattern = process.argv.find(arg => arg.startsWith('--testNamePattern='));
+const browser = process.argv.includes('browser');
 const [ordinary, mode] = readFileSync('src/example/test.ts', 'utf8').trim().split('\\n');
 const unchanged = readFileSync('src/example/index.ts', 'utf8').includes('>=');
 const title = ${JSON.stringify(challengerTestName)};
@@ -54,15 +76,29 @@ add(ordinary, 'passed');
 if (mode) {
   const affected = process.env.TZ === 'Pacific/Apia';
   if (!(affected && mode === 'missing')) {
-    add(title, (!unchanged && !(affected && mode === 'misses')) || affected && mode === 'fails' ? 'failed' :
+    add(title, (!unchanged && !(affected && mode === 'misses')) || affected && (mode === 'fails' || browser && mode === 'browserFails') ? 'failed' :
       affected && mode === 'skips' ? 'skipped' : 'passed');
   }
 }
 const state = tests.some(test => test.result().state === 'failed') ? 'failed' : 'passed';
-new Reporter().onTestRunEnd([{
+const modules = [{
   relativeModuleId: 'src/example/test.ts', state: () => state, errors: () => [],
   children: { allSuites: () => [], allTests: () => tests },
-}], [], state);
+}];
+if (browser) {
+  const config = readFileSync('vitest.config.ts','utf8');
+  const sentinel = readFileSync('src/falsegreen-browser-environment/test.ts','utf8');
+  const name = 'falsegreen verifies browser timezone';
+  const selected = !pattern || new RegExp(pattern.slice('--testNamePattern='.length)).test(name);
+  const valid = selected && sentinel.includes(name) && config.includes('timezoneId') &&
+    process.env.VITE_FALSEGREEN_BROWSER_ZONE === process.env.TZ;
+  modules.push({
+    relativeModuleId: 'src/falsegreen-browser-environment/test.ts', state: () => valid ? 'passed' : 'skipped', errors: () => [],
+    children: { allSuites: () => [], allTests: () => [{ name, fullName: name,
+      result: () => ({ state: valid ? 'passed' : 'skipped' }) }] },
+  });
+}
+new Reporter().onTestRunEnd(modules, [], state);
 process.exitCode = Number(state === 'failed');
 `);
   git(['add', '.']);
@@ -107,5 +143,15 @@ process.exitCode = Number(state === 'failed');
   assert.equal(misses.verdict, 'blocked');
   assert.equal(misses.phaseResults.challenged?.find(suite => suite.name === 'timezone-Pacific/Apia')?.status, 'passed');
   assert.equal(readdirSync(runDir).length, 7);
+  const browserVerify = dateFnsVerification(['UTC', 'Pacific/Apia'], ['UTC', 'Pacific/Apia']);
+  const browserAccepted = await browserVerify(request, { ...context, phase: 'challenger' });
+  assert.equal(browserAccepted.verdict, 'killed', browserAccepted.reason);
+  assert.deepEqual(browserAccepted.phaseResults.restored?.filter(suite => suite.name.startsWith('chromium-'))
+    .map(suite => [suite.name, suite.status]), [
+      ['chromium-timezone-UTC', 'passed'], ['chromium-timezone-Pacific/Apia', 'passed'],
+    ]);
+  const browserRejected = await browserVerify({ ...request, challengerPatch: patchFor('browserFails') }, { ...context, phase: 'holdout' });
+  assert.equal(browserRejected.verdict, 'blocked');
+  assert.equal(browserRejected.phaseResults.restored?.find(suite => suite.name === 'chromium-timezone-Pacific/Apia')?.status, 'assertion-failure');
   assert.equal(git(['status', '--porcelain']), '');
 });

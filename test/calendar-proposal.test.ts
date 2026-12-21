@@ -72,3 +72,22 @@ test('expresses date-fns distance and business-day calls with pinned timezone co
     async: false,
   });
 });
+
+test('renders typed calendar intervals, components and duration projections', () => {
+  const dateFns = { utcDate: true, tzDate: true, tz: true };
+  const args = [{ start: { instant: 1000, zone: 'UTC' }, end: { instant: 2000, zone: 'UTC' } }];
+  const proposal = { api: 'intervalToDuration', args, result: 'seconds', expected: 1 };
+  const spec = { apis: ['intervalToDuration'] as const, heldOut: [], dateFns };
+  assert.deepEqual(calendarProposal(JSON.stringify(proposal), spec)?.statements,
+    ['expect(intervalToDuration({ start: new UTCDate(1000), end: new UTCDate(2000) }).seconds ?? 0).toBe(1);']);
+  assert.equal(calendarProposal(JSON.stringify({ ...proposal, result: 'constructor' }), spec), undefined);
+  assert.equal(calendarProposal(JSON.stringify(proposal), { ...spec, heldOut: ['new UTCDate(2000), new UTCDate(1000)'] }), undefined);
+  const month = { api: 'eachMonthOfInterval', args, result: 'epochs', expected: '0' };
+  assert.deepEqual(calendarProposal(JSON.stringify(month), { ...spec, apis: ['eachMonthOfInterval'] })?.statements,
+    ['expect(eachMonthOfInterval({ start: new UTCDate(1000), end: new UTCDate(2000) }).map(Number).join(\',\')).toBe("0");']);
+  const setProposal = { api: 'set', args: [{ instant: 1000, zone: 'UTC' }, { hours: 0 }], result: 'epoch', expected: 1000 };
+  assert.deepEqual(calendarProposal(JSON.stringify(setProposal), { ...spec, apis: ['set'] })?.statements,
+    ['expect(set(new UTCDate(1000), {"hours":0}).getTime()).toBe(1000);']);
+  assert.equal(calendarProposal(JSON.stringify({ ...setProposal, args: [setProposal.args[0], { eval: 0 }] }),
+    { ...spec, apis: ['set'] }), undefined);
+});

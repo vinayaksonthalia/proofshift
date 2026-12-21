@@ -1,0 +1,193 @@
+const day = 86_400_000;
+const hour = 3_600_000;
+const instant = (text: string) => Date.parse(text);
+const zoned = (time: number, zone = 'UTC') => `new TZDate(${time}, ${JSON.stringify(zone)})`;
+const plain = (time: number) => `new Date(${time})`;
+const utc = (year: number, month: number, date = 1, hours = 0, minutes = 0, seconds = 0, ms = 0) => {
+  const result = new Date(0);
+  result.setUTCFullYear(year, month, date);
+  result.setUTCHours(hours, minutes, seconds, ms);
+  return +result;
+};
+
+// Fixed wall-clock pairs use independently specified numeric offsets. None of
+// the expectations below are calculated by calling date-fns.
+const transitions = [
+  ['America/New_York', '2024-03-10T03:30:00-04:00', '2024-02-10T03:30:00-05:00'],
+  ['America/New_York', '2024-11-03T02:30:00-05:00', '2024-10-03T02:30:00-04:00'],
+  ['Europe/Berlin', '2025-03-30T03:15:00+02:00', '2025-02-28T03:15:00+01:00'],
+  ['Australia/Lord_Howe', '2024-10-06T03:15:00+11:00', '2024-09-06T03:15:00+10:30'],
+] as const;
+
+function interval(start: string, end: string) {
+  return `{ start: ${start}, end: ${end} }`;
+}
+
+export function calendarContractAssertions(helper: string): string[] {
+  const assertions: string[] = [];
+  const add = (expression: string, expected: unknown) => {
+    assertions.push(`expect(${expression}).toBe(${JSON.stringify(expected)});`);
+  };
+  if (helper === 'addMonths') {
+    for (const year of [2024, 2025]) {
+      for (const [month, date, amount] of [[0, 30, 1], [0, 31, 1], [2, 31, -1], [11, 31, 2], [5, 30, 8], [1, 28, 12], [9, 31, 0]]) {
+        const start = utc(year, month, date, 13, 20);
+        const last = new Date(utc(year, month + amount + 1, 0)).getUTCDate();
+        const expected = utc(year, month + amount, Math.min(date, last), 13, 20);
+        add(`+addMonths(new UTCDate(${start}), ${amount})`, expected);
+      }
+    }
+    for (const [zone, later, earlier] of transitions) {
+      if (zone !== 'Europe/Berlin') add(`+addMonths(${zoned(instant(earlier), zone)}, 1)`, instant(later));
+      add(`+addMonths(${zoned(instant(later), zone)}, -1)`, instant(earlier));
+    }
+  }
+  if (helper === 'differenceInBusinessDays') {
+    for (const base of [Date.UTC(2024, 0, 15), Date.UTC(2025, 7, 4)]) {
+      for (const dayIndex of [0, 4, 5, 6]) {
+        const start = base + dayIndex * day;
+        for (const days of [-14, -8, -6, -1, 0, 1, 6, 8, 14]) {
+          let expected = 0;
+          const sign = Math.sign(days);
+          for (let i = 0; i < Math.abs(days); i++) {
+            const weekday = new Date(start + sign * i * day).getUTCDay();
+            if (weekday > 0 && weekday < 6) expected += sign;
+          }
+          add(`differenceInBusinessDays(${zoned(start + days * day)}, ${zoned(start)})`, expected);
+        }
+      }
+    }
+  }
+  if (helper === 'set') {
+    const updates = [
+      { year: 2020 }, { year: 0 }, { month: 0 }, { date: 1 }, { hours: 0 },
+      { minutes: 0 }, { seconds: 0 }, { milliseconds: 0 },
+      { year: 2024, month: 1, date: 29, hours: 0, minutes: 0, seconds: 0, milliseconds: 0 },
+    ] as const;
+    for (const base of [[2024, 8, 17, 13, 25, 18, 512], [2025, 10, 9, 19, 55, 44, 201]] as const) {
+      const [year, month, date, hours, minutes, seconds, milliseconds] = base;
+      for (const update of updates) {
+        const input = utc(year, month, date, hours, minutes, seconds, milliseconds);
+        const u = update as Partial<{year:number;month:number;date:number;hours:number;minutes:number;seconds:number;milliseconds:number}>;
+        const expected = utc(u.year ?? year, u.month ?? month, u.date ?? date, u.hours ?? hours,
+          u.minutes ?? minutes, u.seconds ?? seconds, u.milliseconds ?? milliseconds);
+        add(`+set(new UTCDate(${input}), ${JSON.stringify(update)})`, expected);
+      }
+    }
+    for (const [zone, later] of transitions) {
+      const time = instant(later);
+      const local = later.slice(0, 11) + '04:00:00' + later.slice(19);
+      add(`+set(${zoned(time, zone)}, { hours: 4, minutes: 0 })`, instant(local));
+    }
+  }
+  const stepMonths: Record<string, number> = { eachMonthOfInterval: 1, eachQuarterOfInterval: 3, eachYearOfInterval: 12 };
+  if (Object.hasOwn(stepMonths, helper)) {
+    const stride = stepMonths[helper];
+    for (const year of [2024, 2025]) {
+      const startMonth = 9;
+      const first = utc(year, startMonth, 12, 8);
+      for (const [count, step] of [[0, 1], [1, 1], [3, 1], [4, 2], [4, -2], [-4, 2], [-4, -2]]) {
+        const last = utc(year, startMonth + count * stride, 22, 12);
+        const firstMonth = Math.floor(startMonth / stride) * stride;
+        const lastMonth = firstMonth + count * stride;
+        const expected: number[] = [];
+        for (let month = Math.min(firstMonth, lastMonth); month <= Math.max(firstMonth, lastMonth); month += stride * Math.abs(step)) {
+          expected.push(utc(year, month));
+        }
+        if ((count < 0) !== (step < 0)) expected.reverse();
+        add(`${helper}(${interval(`new UTCDate(${first})`, `new UTCDate(${last})`)}, { step: ${step} }).map(Number).join(',')`, expected.join(','));
+      }
+    }
+  }
+  if (helper === 'intervalToDuration') {
+    for (const [year, month, date] of [[2024, 0, 15], [2025, 8, 21]]) {
+      const start = utc(year, month, date, 13, 20, 30);
+      for (const [years, months, days, hours, minutes, seconds] of [
+        [0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 1, 0], [0, 0, 0, 1, 0, 0],
+        [0, 0, 1, 0, 0, 0], [0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0],
+        [1, 2, 3, 4, 5, 6], [0, 0, 5, 2, 1, 0],
+      ]) {
+        const end = utc(year + years, month + months, date + days, 13 + hours, 20 + minutes, 30 + seconds);
+        const duration = { years, months, days, hours, minutes, seconds };
+        for (const direction of [1, -1]) {
+          for (const [unit, magnitude] of Object.entries(duration)) {
+            const endpoints = direction === 1 ? [start, end] : [end, start];
+            add(`intervalToDuration(${interval(zoned(endpoints[0]), zoned(endpoints[1]))}).${unit} ?? 0`, magnitude * direction || 0);
+          }
+        }
+      }
+    }
+  }
+  if (helper === 'getOverlappingDaysInIntervals') {
+    for (const start of [utc(2024, 0, 15, 12), utc(2025, 6, 16, 12)]) {
+      for (const [a, b, c, d, expected] of [
+        [0, 1, 1, 2, 0], [0, 1, -1, 0, 0], [0, 24, 23, 48, 1], [0, 48, 24, 72, 1],
+        [0, 72, 23, 49, 2], [72, 0, 49, 23, 2], [0, 48, 12, 36, 1], [0, 0, -1, 1, 0],
+      ]) {
+        const args = [interval(plain(start + a * hour), plain(start + b * hour)),
+          interval(plain(start + c * hour), plain(start + d * hour))];
+        add(`getOverlappingDaysInIntervals(${args.join(', ')})`, expected);
+      }
+    }
+  }
+  return [...new Set(assertions)];
+}
+
+export function tokenContractAssertions(helper: string): string[] {
+  const assertions: string[] = [];
+  const add = (expression: string, expected: unknown) => assertions.push(
+    `expect(${expression}).toBe(${JSON.stringify(expected)});`,
+  );
+  if (helper === 'parse') {
+    for (const year of [2024, 2025]) {
+      const ref = `new UTCDate(${utc(year, 5, 15)})`;
+      for (const [text, pattern, expected] of [
+        ['00', 'hh', NaN], ['13', 'hh', NaN],
+        ['12 AM', 'hh a', utc(year, 5, 15, 0)], ['12 PM', 'hh a', utc(year, 5, 15, 12)],
+        ['01 PM', 'hh a', utc(year, 5, 15, 13)], ['11 AM', 'hh a', utc(year, 5, 15, 11)],
+        ['2024-366', 'yyyy-DDD', utc(2024, 11, 31)], ['2020-366', 'yyyy-DDD', utc(2020, 11, 31)],
+        ['2100-366', 'yyyy-DDD', NaN], ['1900-366', 'yyyy-DDD', NaN],
+        ['2024-000', 'yyyy-DDD', NaN], ['2025-000', 'yyyy-DDD', NaN],
+        ['2024-02-29', 'yyyy-MM-dd', utc(2024, 1, 29)], ['2020-02-29', 'yyyy-MM-dd', utc(2020, 1, 29)],
+        ['1900-02-29', 'yyyy-MM-dd', NaN], ['2100-02-29', 'yyyy-MM-dd', NaN],
+        ['2024-04-31', 'yyyy-MM-dd', NaN], ['2025-06-31', 'yyyy-MM-dd', NaN],
+        ['2024-02-29T00:15:00+054530', "yyyy-MM-dd'T'HH:mm:ssXXXX", utc(2024, 1, 28, 18, 29, 30)],
+        ['2025-08-01T23:59:00-033015', "yyyy-MM-dd'T'HH:mm:ssXXXX", utc(2025, 7, 2, 3, 29, 15)],
+      ] as const) {
+        const expr = `+parse(${JSON.stringify(text)}, ${JSON.stringify(pattern)}, ${ref})`;
+        if (Number.isNaN(expected)) assertions.push(`expect(${expr}).toBeNaN();`);
+        else add(expr, expected);
+      }
+      for (const reference of [23, 49, 51, 99, 100, 101, 149, 1950, 1999, 2000, 2099]) {
+        const candidates = Array.from({length: 300}, (_, i) => Math.max(1, reference - 150) + i);
+        for (const number of [0, 1, 49, 50, 51, 99]) {
+          const expected = candidates.filter(value => value % 100 === number)
+            .sort((a, b) => Math.abs(a - reference) - Math.abs(b - reference))[0];
+          if (Math.abs(reference - expected) === 50 || reference < 51) continue;
+          const referenceDate = `new UTCDate(${utc(reference, year === 2024 ? 0 : 10, 15)})`;
+          add(`+parse('${String(number).padStart(2, '0')}', 'yy', ${referenceDate})`, utc(expected, 0));
+        }
+      }
+    }
+  }
+  if (helper === 'format') {
+    for (const [year, month, date] of [[2024, 1, 29], [2025, 7, 1]]) {
+      for (const hour of [0, 1, 3, 4, 11, 12, 13, 16, 17, 23]) {
+        const time = utc(year, month, date, hour, 5, 9, 123);
+        const b = hour === 0 ? 'midnight' : hour === 12 ? 'noon' : hour < 12 ? 'AM' : 'PM';
+        const B = hour < 4 ? 'at night' : hour < 12 ? 'in the morning' : hour < 17 ? 'in the afternoon' : 'in the evening';
+        const expected = [b, B, hour < 12 ? 'AM' : 'PM', String(hour % 12 || 12).padStart(2, '0'), '12'];
+        for (const [index, token] of ['b', 'B', 'a', 'hh', 'SS'].entries()) {
+          add(`format(${plain(time)}, '${token}', { in: tz('UTC') })`, expected[index]);
+        }
+      }
+    }
+    for (const [iso, zone, expected] of [
+      ['2024-08-01T00:30:00Z', 'America/New_York', 'in the evening'],
+      ['2025-01-01T23:30:00Z', 'Asia/Kathmandu', 'in the morning'],
+      ['2024-05-10T12:30:00Z', 'Pacific/Marquesas', 'at night'],
+      ['2025-10-04T15:30:00Z', 'Australia/Lord_Howe', 'at night'],
+    ]) add(`format(${plain(instant(iso))}, 'B', { in: tz(${JSON.stringify(zone)}) })`, expected);
+  }
+  return [...new Set(assertions)];
+}

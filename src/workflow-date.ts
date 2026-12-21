@@ -29,13 +29,22 @@ export function dateChallengerContext(target: ChallengerContract['target'], work
     tz: importedFrom('tz', '@date-fns/tz'),
   } : undefined;
   const apis: CalendarApi[] = dateFns
-    ? (['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths'] as const)
+    ? (['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'set', 'format',
+      'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths',
+      'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'eachMonthOfInterval',
+      'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration'] as const)
       .filter(api => path === `pkgs/core/src/${api}/test.ts` && importedFrom(api, '\\./index\\.ts'))
     : (['parse', 'format', 'isValid', 'preparse'] as const).filter(api => importedFrom(api, '@/index\\.ts'));
   const { path: sourcePath, line, before, after } = target.mutation;
   const source = readFileSync(join(workspacePath, sourcePath), 'utf8').split('\n');
   const ordered = tests.split('\n');
   const contractPath = join(workspacePath, 'README.md');
+  const privateSource = dateFns && apis.length === 1 && sourcePath !== `pkgs/core/src/${apis[0]}/index.ts`;
+  const publicDocs = privateSource ?
+    readFileSync(join(workspacePath, 'pkgs/core/src', apis[0], 'index.ts'), 'utf8').split('export function')[0]
+      .split('\n').filter(line =>
+        /\|.*(?:Year|Day of month|Day of year|Hour \[1-12\]|AM, PM|Flexible day period|Timezone|ISO-8601|midnight)|two digit year|proximity|parse\('(?:50|75)'/i.test(line),
+      ).join('\n').slice(0, 3500) : undefined;
   return {
     path, apis, dateFns,
     localeLookup: path === 'tests/ignoreCase.spec.ts' && tests.includes('const importLocales ='),
@@ -43,7 +52,7 @@ export function dateChallengerContext(target: ChallengerContract['target'], work
     source: source.length <= 120 ? source.join('\n') : [
       ...source.slice(0, 25), '/* … */', ...source.slice(Math.max(25, line - 40), line + 38),
     ].join('\n'),
-    contract: existsSync(contractPath) ? readFileSync(contractPath, 'utf8').slice(0, 2200) : undefined,
+    contract: publicDocs ?? (existsSync(contractPath) ? readFileSync(contractPath, 'utf8').slice(0, 2200) : undefined),
     tests: ordered.length <= 45 ? tests : [
       ...ordered.slice(0, 30), '/* … */', ...ordered.filter(row =>
         /expect\(/.test(row) && /offset|timeZone|defaultDate|\.toISOString\(|\.getTime\(/.test(row)).slice(0, 20),
@@ -57,12 +66,13 @@ function proposalInstructions(apis: readonly CalendarApi[], localeLookup: boolea
     'Return only JSON with keys api, args (array of literal JSON values), result and expected (a primitive literal).',
     'Choose a fresh input and independently compute the expected result.',
     'Imported APIs allowed in the proposal: ' + apis.join(', ') + '.',
-    dateFns ? 'Result projections: value for formatting and differenceInMonths; epoch, iso or invalid-date for parse, parseISO, parseJSON and addBusinessDays.' :
+    dateFns ? 'Result projections: value for formatting, differenceInMonths, differenceInBusinessDays or getOverlappingDaysInIntervals; epoch, iso or invalid-date for parse, parseISO, parseJSON, addBusinessDays, addMonths or set; epochs for eachMonthOfInterval, eachQuarterOfInterval or eachYearOfInterval (expected comma-separated epoch milliseconds); years, months, days, hours, minutes or seconds for intervalToDuration.' :
       'Result projections: value for format or isValid; day for preparse.D; epoch, iso or invalid-date for parse.',
     ...(dateFns ? [
       'Date arguments take an epoch millisecond integer or an explicit-offset ISO string. Use args [date, days, options?] for addBusinessDays; [date, baseDate, options?] for date comparison formats; [date, format, options?] for format; [text, format, referenceDate, options?] for parse; [text, options?] for parseISO and parseJSON.',
       ...(dateFns.tzDate || dateFns.utcDate ? ['For zone-aware dates, use a JSON object with keys instant (epoch milliseconds or explicit-offset ISO text) and zone (available: ' + (dateFns.tzDate ? 'IANA name or UTC' : 'UTC') + ').'] : []),
       ...(dateFns.tz ? ['Use an inZone string in options to render the existing tz helper as the context.'] : []),
+      'For interval arguments use an object with start and end dates in the same supported JSON date notation. For set, pass a component object such as {"hours":0,"minutes":0}.',
     ] : []),
     'Use epoch for getTime(), iso for toISOString(), invalid-date for Number.isNaN(getTime()); expect true for invalid-date.',
     ...(!dateFns ? ['For format, pass the date first as ISO text (UTC instant including Z, or YYYY-MM-DD as a local calendar date), and the pattern second.'] : []),
