@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { gitExecutable, verificationCommand, verificationDirectory, verificationEnv } from './verification-runtime.ts';
 
 export type MutationTarget = {
   id: string;
@@ -31,22 +31,14 @@ export type MutationEvidence = {
   reason?: string;
 };
 type Request = { repositoryPath: string; target: MutationTarget };
-const env = {
-  PATH: process.env.PATH,
-  HOME: process.env.HOME,
-  TMPDIR: process.env.TMPDIR,
-  LANG: process.env.LANG,
-  CI: '1',
-  GIT_TERMINAL_PROMPT: '0',
-};
-
 function run(cwd: string, command: string[], input?: string) {
-  return spawnSync(command[0], command.slice(1), {
-    cwd, input, env, encoding: 'utf8', timeout: 180_000, maxBuffer: 8 * 1024 * 1024,
+  const [executable, ...args] = verificationCommand(command);
+  return spawnSync(executable, args, {
+    cwd, input, env: verificationEnv, encoding: 'utf8', timeout: 180_000, maxBuffer: 8 * 1024 * 1024,
   });
 }
 function git(cwd: string, args: string[], input?: string) {
-  return run(cwd, ['git', '-c', 'core.hooksPath=/dev/null', ...args], input);
+  return run(cwd, [gitExecutable, '-c', 'core.hooksPath=/dev/null', ...args], input);
 }
 function requireSuccess(result: ReturnType<typeof run>, message: string) {
   if (result.error || result.status !== 0) throw new Error(message);
@@ -110,9 +102,7 @@ function withCheckout<T>({repositoryPath, target}: Request, callback: (cwd: stri
   }
   if (!target.tests.length || new Set(target.tests.map(suite => suite.name)).size !== target.tests.length ||
       target.testPaths.includes(target.mutation.path)) throw new Error('Invalid target configuration');
-  const tempBase = realpathSync(tmpdir());
-  if (tempBase === repository || tempBase.startsWith(repository + '/')) throw new Error('Temporary directory must be outside the repository');
-  const root = mkdtempSync(join(tempBase, 'proofshift-worktree-'));
+  const root = verificationDirectory('worktree', repository);
   const cwd = join(root, 'checkout');
   let added = false;
   try {

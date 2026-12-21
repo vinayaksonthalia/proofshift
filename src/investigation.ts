@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { gitExecutable, verificationEnv } from './verification-runtime.ts';
 import type { MutationTarget } from './mutation.ts';
 
 export type InvestigationCandidate = {
@@ -20,10 +21,9 @@ type ContractCase = {
 };
 
 function readPinnedFile(repositoryPath: string, revision: string, path: string) {
-  const result = spawnSync('git', ['show', revision + ':' + path], {
+  const result = spawnSync(gitExecutable, ['show', revision + ':' + path], {
     cwd: repositoryPath, encoding: 'utf8', maxBuffer: 1024 * 1024, timeout: 10_000,
-    env: {PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
-      LANG: process.env.LANG, GIT_TERMINAL_PROMPT: '0'},
+    env: verificationEnv,
   });
   if (result.status !== 0 || result.error) throw new Error('Cannot read pinned ms contract');
   return result.stdout;
@@ -83,7 +83,7 @@ export function planInvestigation({repositoryPath, target}: {
 export function buildChallengerPrompt(candidate: InvestigationCandidate, testSource: string): string {
   const path = candidate.target.testPaths[0];
   return [
-    'Append exactly one Jest test to ' + path + ' using apply_patch.',
+    'Return a valid git unified diff that appends exactly one Jest test to ' + path + '.',
     'Use the existing imports and do not alter or remove any existing line or other file.',
     'Use the exact test title ' + JSON.stringify(candidate.challengerTestName) + '.',
     'Assert that parse(' + JSON.stringify(candidate.witness.input) + ') returns ' + candidate.witness.expected + '.',
@@ -135,11 +135,12 @@ function buildContractCases(source: string, readme: string): ContractCase[] {
   const seenFamilies = new Set<string>();
 
   for (const line of readme.split('\n')) {
-    const match = line.match(/^type\s+(\w+)\s*=\s*(.+)$/);
-    if (!match) continue;
-
-    const [, family, defs] = match;
+    if (!line.startsWith('type ') || line.length > 256) continue;
+    const equals = line.indexOf('=');
+    if (equals < 0) continue;
+    const family = line.slice('type '.length, equals).trim();
     if (!Object.hasOwn(multipliers, family)) continue;
+    const defs = line.slice(equals + 1);
     if (seenFamilies.has(family)) throw new Error('Duplicate documented unit family');
     seenFamilies.add(family);
     const defsArray = defs.split('|').map(def => /^'([a-z]+)'$/.exec(def.trim())?.[1]);
@@ -165,8 +166,7 @@ function buildContractCases(source: string, readme: string): ContractCase[] {
   const cases: ContractCase[] = [];
 
   // Remove exactly one documented alias from the original alternation.
-  for (const alias of aliases) {
-    const mult = aliasToMultiplier.get(alias)!;
+  for (const [alias, mult] of aliasToMultiplier) {
     const before = pattern;
     const after = tokens.flatMap(token => {
       if (token === alias) return [];
