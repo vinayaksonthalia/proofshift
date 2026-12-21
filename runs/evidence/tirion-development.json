@@ -1,0 +1,27 @@
+{
+  "offline": true,
+  "sessions": [
+    {
+      "phase": "plan",
+      "status": "cancelled",
+      "classification": "cancelled",
+      "provider": "ollama",
+      "model": "gemma4:12b-mlx",
+      "exitCode": 143,
+      "modelSteps": 1,
+      "toolCalls": 0,
+      "estimatedUsdMicros": 0
+    },
+    {
+      "phase": "build",
+      "status": "failed",
+      "classification": "permission_fail",
+      "provider": "ollama",
+      "model": "gemma4:12b-mlx",
+      "exitCode": 1,
+      "modelSteps": 1,
+      "toolCalls": 0,
+      "estimatedUsdMicros": 0
+    }
+  ]
+}

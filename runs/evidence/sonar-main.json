@@ -1,0 +1,39 @@
+{
+  "branch": "main",
+  "revision": "56065375d750f33938bdfdbaecbce96a3710d003",
+  "analysisId": "2e660c3e-ac0a-44e9-866d-d6217e35117f",
+  "analyzedAt": "2026-12-21T11:13:17+0000",
+  "gate": "OK",
+  "conditions": [
+    {
+      "metric": "new_reliability_rating",
+      "status": "OK",
+      "actual": "1",
+      "threshold": "1"
+    },
+    {
+      "metric": "new_security_rating",
+      "status": "OK",
+      "actual": "1",
+      "threshold": "1"
+    },
+    {
+      "metric": "new_maintainability_rating",
+      "status": "OK",
+      "actual": "1",
+      "threshold": "1"
+    },
+    {
+      "metric": "new_duplicated_lines_density",
+      "status": "OK",
+      "actual": "0.0",
+      "threshold": "3"
+    },
+    {
+      "metric": "new_security_hotspots_reviewed",
+      "status": "OK",
+      "actual": "100.0",
+      "threshold": "100"
+    }
+  ]
+}

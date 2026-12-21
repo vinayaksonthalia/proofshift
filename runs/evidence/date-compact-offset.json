@@ -1,0 +1,294 @@
+{
+  "target": "date-and-time",
+  "candidate": "compact-positive-offset",
+  "revision": "e991f0cc06bd24da41227cd1859edcb8b92f2f42",
+  "startedAt": "2026-12-21T11:08:12.087Z",
+  "updatedAt": "2026-12-21T11:11:32.312Z",
+  "stage": "gate",
+  "outcome": "tests-improved",
+  "reason": "refactor_quality_evidence_pending",
+  "sonarBaseline": {
+    "analysisId": "6e4b2978-772e-4126-a7ee-6909873dd006",
+    "issue": "AaKXKrRLn2ozlmCDaIxo",
+    "rule": "typescript:S7767",
+    "line": 303
+  },
+  "tests": {
+    "survivor": {
+      "verdict": "survived",
+      "phases": {
+        "baseline": [
+          {
+            "suite": "vitest",
+            "status": "passed",
+            "totalTests": 2514,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 0
+          }
+        ],
+        "mutant": [
+          {
+            "suite": "vitest",
+            "status": "passed",
+            "totalTests": 2514,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 0
+          }
+        ],
+        "restored": [
+          {
+            "suite": "vitest",
+            "status": "passed",
+            "totalTests": 2514,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 0
+          }
+        ]
+      }
+    },
+    "challenger": {
+      "verdict": "killed",
+      "phases": {
+        "baseline": [
+          {
+            "suite": "vitest",
+            "status": "passed",
+            "totalTests": 2514,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 0
+          }
+        ],
+        "mutant": [
+          {
+            "suite": "vitest",
+            "status": "passed",
+            "totalTests": 2514,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 0
+          }
+        ],
+        "challenged": [
+          {
+            "suite": "vitest",
+            "status": "assertion-failure",
+            "totalTests": 2515,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 1
+          }
+        ],
+        "restored": [
+          {
+            "suite": "vitest",
+            "status": "passed",
+            "totalTests": 2515,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 0
+          }
+        ]
+      }
+    },
+    "heldOut": {
+      "verdict": "killed",
+      "phases": {
+        "baseline": [
+          {
+            "suite": "vitest",
+            "status": "passed",
+            "totalTests": 2514,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 0
+          }
+        ],
+        "mutant": [
+          {
+            "suite": "vitest",
+            "status": "passed",
+            "totalTests": 2514,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 0
+          }
+        ],
+        "challenged": [
+          {
+            "suite": "vitest",
+            "status": "assertion-failure",
+            "totalTests": 2515,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 1
+          }
+        ],
+        "restored": [
+          {
+            "suite": "vitest",
+            "status": "passed",
+            "totalTests": 2515,
+            "skippedTests": 6,
+            "failedCount": null,
+            "exitCode": 0
+          }
+        ]
+      }
+    }
+  },
+  "challengerSha256": "eccb3c5bfe59246e16ff5e74bf4518bf1841ebaca28087a2821c0af57a1c45c7",
+  "investigator": {
+    "role": "investigator",
+    "decision": "strengthen",
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "durationMs": 747,
+    "inputTokens": 856,
+    "outputTokens": 26
+  },
+  "verifier": {
+    "role": "verifier",
+    "decision": "accept-tests",
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "durationMs": 545,
+    "inputTokens": 1298,
+    "outputTokens": 21
+  },
+  "tirion": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "status": "succeeded",
+    "durationMs": 1014,
+    "inputTokens": 3010,
+    "outputTokens": 100,
+    "estimatedUsdMicros": 1064
+  },
+  "events": [
+    {
+      "at": "2026-12-21T11:08:12.088Z",
+      "stage": "baseline",
+      "event": "run_started",
+      "pid": 84978
+    },
+    {
+      "at": "2026-12-21T11:08:13.637Z",
+      "stage": "survivor",
+      "event": "baseline_verified",
+      "pid": 84978
+    },
+    {
+      "at": "2026-12-21T11:08:24.717Z",
+      "stage": "investigate",
+      "event": "survivor_reproduced",
+      "pid": 84978
+    },
+    {
+      "at": "2026-12-21T11:08:25.595Z",
+      "stage": "challenge",
+      "event": "investigator_delegated",
+      "pid": 84978
+    },
+    {
+      "at": "2026-12-21T11:08:25.610Z",
+      "stage": "challenge",
+      "event": "challenger_started",
+      "pid": 84978,
+      "attempt": 1
+    },
+    {
+      "at": "2026-12-21T11:08:36.517Z",
+      "stage": "holdout",
+      "event": "challenger_verified",
+      "pid": 84978,
+      "attempt": 1
+    },
+    {
+      "at": "2026-12-21T11:08:46.177Z",
+      "stage": "verify",
+      "event": "held_out_replay_verified",
+      "pid": 84978
+    },
+    {
+      "at": "2026-12-21T11:08:56.491Z",
+      "stage": "refactor",
+      "event": "verifier_accepted_tests",
+      "pid": 84978
+    },
+    {
+      "at": "2026-12-21T11:08:56.530Z",
+      "stage": "refactor",
+      "event": "refactor_started",
+      "pid": 84978,
+      "attempt": 1
+    },
+    {
+      "at": "2026-12-21T11:09:05.604Z",
+      "stage": "gate",
+      "event": "refactor_locally_verified",
+      "pid": 84978,
+      "attempt": 1
+    },
+    {
+      "at": "2026-12-21T11:11:13.892Z",
+      "stage": "gate",
+      "event": "run_resumed",
+      "pid": 91311
+    },
+    {
+      "at": "2026-12-21T11:11:14.048Z",
+      "stage": "gate",
+      "event": "candidate_publication_started",
+      "pid": 91311
+    },
+    {
+      "at": "2026-12-21T11:11:32.312Z",
+      "stage": "gate",
+      "event": "candidate_draft_published",
+      "pid": 91311
+    }
+  ],
+  "refactor": {
+    "verifiedAt": "2026-12-21T11:09:53.385Z",
+    "passed": true,
+    "refactorSha256": "7278d31928ee74289ecf495f300dac12b52d94724deb5cf8c94c69434a5e1d47",
+    "tirion": {
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "status": "succeeded",
+      "durationMs": 1154,
+      "inputTokens": 2997,
+      "outputTokens": 121,
+      "estimatedUsdMicros": 1074
+    },
+    "testSuites": [
+      {
+        "suite": "vitest",
+        "status": "passed",
+        "totalTests": 2515,
+        "skippedTests": 6,
+        "failedCount": null,
+        "exitCode": 0
+      }
+    ],
+    "differential": {
+      "passed": true,
+      "tested": 2400,
+      "mismatches": 0
+    },
+    "draft": {
+      "url": "https://github.com/vinayaksonthalia/date-and-time/pull/1",
+      "draft": true,
+      "sha": "daaf80a83eaff4ba0472357b966de749c3f931b2",
+      "baseSha": "e991f0cc06bd24da41227cd1859edcb8b92f2f42",
+      "checkedAt": "2026-12-21T11:12:10.809Z",
+      "githubCheckCount": 0,
+      "sonarPullRequestListed": false,
+      "sonarTaskCount": 0
+    }
+  }
+}
