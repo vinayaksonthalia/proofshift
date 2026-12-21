@@ -265,11 +265,17 @@ function replaceGeneratedOffset(root: string, spec: NonNullable<TirionOptions["o
   if (typeof answer !== "string" || Buffer.byteLength(answer) > 512) return false;
   const path = trackedFile(root, spec.path);
   const lines = readFileSync(path, "utf8").split("\n");
-  const original = /^(\s*)(.*)\((result\.value|value) \/ 100 \| 0\)(.*)$/.exec(lines[spec.line - 1]);
-  if (!original) return false;
-  const expected = original[2] + "Math.trunc(" + original[3] + " / 100)" + original[4];
+  const original = lines[spec.line - 1];
+  if (original === undefined) return false;
+  const code = original.trimStart();
+  const operand = spec.line === 303 ? "result.value" : "value";
+  const expression = operand + " / 100";
+  const match = "(" + expression + " | 0)";
+  const offset = code.indexOf(match);
+  if (offset < 0) return false;
+  const expected = code.slice(0, offset) + "Math.trunc(" + expression + ")" + code.slice(offset + match.length);
   if (answer.trim() !== expected) return false;
-  lines[spec.line - 1] = original[1] + answer.trim();
+  lines[spec.line - 1] = original.slice(0, original.length - code.length) + expected;
   writeFileSync(path, lines.join("\n"));
   return true;
 }

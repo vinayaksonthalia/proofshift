@@ -163,3 +163,15 @@ test("changes only the authorized regex line and retains its original indentatio
   assert.equal(result.status, "succeeded");
   assert.equal(readFileSync(path, "utf8"), "prefix\n  " + replacement + "\nsuffix\n");
 });
+
+test("replaces only the pinned offset truncation expression", async context => {
+  const original = "  return { value: (value / 100 | 0) * -60 - value % 100 };";
+  const replacement = "return { value: Math.trunc(value / 100) * -60 - value % 100 };";
+  const options = setup(context, { ...validReceipt, final_text: replacement }, 0, true);
+  initFixture(options.workspacePath);
+  const path = join(options.workspacePath, "fixture.txt");
+  writeFileSync(path, "prefix\n" + original + "\nsuffix\n");
+  const result = await runTirion({ ...options, offsetLine: { path: "fixture.txt", line: 2 } });
+  assert.equal(result.status, "succeeded");
+  assert.equal(readFileSync(path, "utf8"), "prefix\n  " + replacement + "\nsuffix\n");
+});
