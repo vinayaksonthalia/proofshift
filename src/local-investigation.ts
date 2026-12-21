@@ -3,7 +3,7 @@ import type { CampaignCandidate } from './campaign.ts';
 import { buildDateTestPatch } from './date-investigation.ts';
 import { verifyMutation, type MutationEvidence, type MutationTarget } from './mutation.ts';
 import type { TirionRoute } from './worker.ts';
-import { runDateChallenger } from './workflow-date.ts';
+import { dateChallengerContext, runDateChallenger } from './workflow-date.ts';
 import { capturePatch, digest, openRun, runGit, withScratch } from './workflow-store.ts';
 
 export type LocalFinding = {
@@ -103,11 +103,16 @@ export async function runLocalInvestigation({
           if (state.survivor.verdict === 'survived') run.save('investigate', 'local_survivor_reproduced');
           else defer('Mutation did not pass the unchanged suite.');
           break;
-        case 'investigate':
+        case 'investigate': {
+          const { source, contract, apis } = await withScratch(repositoryPath, target.revision, workspacePath =>
+            Promise.resolve(dateChallengerContext(target, workspacePath)));
           state.investigator = await runEngineer({
             ...agent, role: 'investigator',
-            evidence: { localFinding, oracle, mutation: target.mutation, experiment: summarizeMutation(state.survivor),
-              witness, scope: 'Local SonarJS evidence only. Judge survival and whether the proposed independent contract witness supports strengthening. Cloud acceptance is excluded.' },
+            evidence: {
+              localFinding, mutation: target.mutation, experiment: summarizeMutation(state.survivor), source, contract, publicApis: apis,
+              contractIllustration: witness,
+              scope: 'The audit verified the finding and mutation against this pinned file. A survived verdict verifies comparable passing original and mutated suites, including existing test identities. Judge whether the changed logic is relevant to the finding and could alter the public contract. The test author receives a separate brief with source and mutation only.',
+            },
           });
           if (signal.aborted) break;
           if (state.survivor?.verdict !== 'survived') defer('Mutation did not pass the unchanged suite.');
@@ -115,6 +120,7 @@ export async function runLocalInvestigation({
           else if (state.investigator.decision === 'strengthen') run.save('challenge', 'local_investigator_delegated');
           else defer(state.investigator.reason);
           break;
+        }
         case 'challenge': {
           if (state.challengerAttempts.length >= maxAttempts) { defer('Local challenger attempts exhausted.'); break; }
           const attempt = { attempt: state.challengerAttempts.length + 1 } as typeof state.challengerAttempts[number];
@@ -123,8 +129,8 @@ export async function runLocalInvestigation({
           let patch: string | undefined;
           try {
             patch = await withScratch(repositoryPath, target.revision, async workspacePath => {
-              const result = await runDateChallenger({ target, witness, challengerTestName, testFunction }, workspacePath, {
-                tirionHome: agents.tirionHome, executable: agents.executable, route: agents.worker, signal,
+              const result = await runDateChallenger({ target, heldOut, challengerTestName, testFunction }, workspacePath, {
+                tirionHome: agents.tirionHome, executable: agents.executable, route: agents.worker, signal, finding: localFinding,
               });
               attempt.worker = result.worker;
               return result.accepted ? capturePatch(workspacePath, target.testPaths) : undefined;
@@ -142,7 +148,7 @@ export async function runLocalInvestigation({
             state.challenger = { mutation, patchSha256 };
             attempt.patchSha256 = patchSha256;
             run.save('holdout', 'local_witness_verified');
-          } else defer('Local witness did not demonstrate an assertion-specific kill.');
+          } else run.save('challenge', 'local_challenger_did_not_kill', attempt.attempt);
           break;
         }
         case 'holdout': {
@@ -165,9 +171,9 @@ export async function runLocalInvestigation({
           if (state.replay.verdict !== 'killed') { defer('Local independent replay failed.'); break; }
           state.verifier = await runEngineer({
             ...agent, role: 'verifier',
-            evidence: { localFinding, oracle, challenger: summarizeMutation(state.challenger.mutation), challengerPatch,
+            evidence: { localFinding, oracle, mutation: target.mutation, challenger: summarizeMutation(state.challenger.mutation), challengerPatch,
               replay: summarizeMutation(state.replay), heldOut: summarizeMutation(state.heldOut),
-              scope: 'Local test evidence only. Cloud acceptance is excluded.' },
+              scope: 'Review local test strength and evidence. Cloud acceptance is tracked separately.' },
           });
           if (signal.aborted) break;
           defer(state.verifier.decision === 'accept-tests'

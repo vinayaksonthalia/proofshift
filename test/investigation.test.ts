@@ -63,16 +63,18 @@ test('enumerates 39 distinct mutations from the pinned documented contract', t =
   }), /fingerprint/);
 });
 
-test('hands off only the public witness and independently patches the held-out test', t => {
+test('supplies pinned context and keeps both curated inputs out of the handoff', t => {
   const {repositoryPath, target, git} = fixture();
   t.after(() => rmSync(repositoryPath, {recursive: true, force: true}));
   const candidate = planInvestigation({repositoryPath, target})[0];
-  const prompt = buildChallengerPrompt(candidate, testSource);
-  assert.match(prompt, /2yrs.*63115200000/);
-  assert.ok(prompt.includes(candidate.challengerTestName));
+  const prompt = buildChallengerPrompt(candidate, { source, contract: readme, tests: testSource, finding: { rule: 'S8786' } });
+  assert.ok(!prompt.includes(candidate.witness.input));
+  assert.ok(!prompt.includes(String(candidate.witness.expected)));
+  assert.ok(prompt.includes("type Years ="));
+  assert.ok(prompt.includes("S8786"));
   assert.ok(!prompt.includes(candidate.heldOut.input));
   assert.ok(!prompt.includes(String(candidate.heldOut.expected)));
-  assert.ok(!prompt.includes(candidate.target.mutation.after));
+  assert.ok(prompt.includes(candidate.target.mutation.after));
   const {challengerPatch, challengerTestName} = buildHeldOutPatch(candidate, testSource);
   assert.ok(challengerPatch.includes(candidate.heldOut.input));
   assert.ok(!challengerPatch.includes(candidate.witness.input));

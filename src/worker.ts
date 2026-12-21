@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, lstatSync, mkdtempSync, realpathSync, rmSync, statSync, readFileSync, writeFileSync } from "node:fs";
+import { calendarProposal, type CalendarSpec } from "./calendar-proposal.ts";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 import {
@@ -28,6 +29,7 @@ export interface TirionReceipt {
   estimatedUsdMicros?: number;
   reason?: string;
   sandbox?: "omega-confined";
+  authoredTest?: "json-proposal-v1";
 }
 
 export type TirionRoute = {
@@ -46,8 +48,8 @@ export interface TirionOptions {
   patchPaths?: readonly string[];
   regexLine?: { path: string; line: number };
   offsetLine?: { path: string; line: number };
-  testBlock?: { path: string; lines: readonly string[] };
-  testAppend?: { path: string; title: string; input: string; expected: number };
+  calendarTest?: CalendarSpec & { path: string; title: string; testFunction: "it" | "test" };
+  testAppend?: { path: string; title: string; heldOutInput: string };
   signal?: AbortSignal;
   route?: TirionRoute;
 }
@@ -237,27 +239,46 @@ function trackedFile(root: string, path: string): string {
 }
 
 function appendGeneratedTest(root: string, spec: NonNullable<TirionOptions["testAppend"]>, answer: unknown): boolean {
-  if (typeof answer !== "string" || Buffer.byteLength(answer) > 4096 || !Number.isFinite(spec.expected)) return false;
+  if (typeof answer !== "string" || Buffer.byteLength(answer) > 1024) return false;
   const text = answer.trim();
-  const code = /^```(?:ts|typescript|js)?\r?\n([\s\S]+)\r?\n```$/.exec(text)?.[1] ?? text;
-  const lines = code.trim().split(/\r?\n/).map(line => line.trim());
-  const expected = [
+  const json = /^```(?:json)?\r?\n([\s\S]+)\r?\n```$/.exec(text)?.[1] ?? text;
+  let proposal: unknown;
+  try {
+    proposal = JSON.parse(json);
+  } catch {
+    return false;
+  }
+  if (typeof proposal !== "object" || proposal === null || Array.isArray(proposal)) return false;
+  const { input, expected } = proposal as Record<string, unknown>;
+  if (Object.keys(proposal).length !== 2 || typeof input !== "string" || input.length > 100 ||
+      !/^-?(?:\d+(?:\.\d+)?|\.\d+)(?: *[a-z]+)?$/i.test(input) ||
+      input.toLowerCase().replaceAll(" ", "") === spec.heldOutInput.toLowerCase().replaceAll(" ", "") ||
+      typeof expected !== "number" || !Number.isFinite(expected)) return false;
+  const path = trackedFile(root, spec.path);
+  const source = readFileSync(path, "utf8");
+  if (!source.endsWith("\n") || source.includes(JSON.stringify(spec.title)) || source.includes("'" + spec.title + "'")) return false;
+  const expectedLiteral = Object.is(expected, -0) ? "-0" : String(expected);
+  appendFileSync(path, "\n" + [
     `it(${JSON.stringify(spec.title)}, () => {`,
-    `expect(parse(${JSON.stringify(spec.input)})).toBe(${spec.expected});`,
+    `  expect(parse(${JSON.stringify(input)})).toBe(${expectedLiteral});`,
     "});",
-  ];
-  if (lines.length !== expected.length || lines.some((line, index) => line !== expected[index])) return false;
-  appendFileSync(trackedFile(root, spec.path), "\n" + lines[0] + "\n  " + lines[1] + "\n" + lines[2] + "\n");
+    "",
+  ].join("\n"));
   return true;
 }
 
-function appendGeneratedBlock(root: string, spec: NonNullable<TirionOptions["testBlock"]>, answer: unknown): boolean {
-  if (typeof answer !== "string" || Buffer.byteLength(answer) > 4096) return false;
-  const text = answer.trim();
-  const body = /^```(?:ts|typescript|js)?\r?\n([\s\S]+)\r?\n```$/.exec(text)?.[1] ?? text;
-  const lines = body.split(/\r?\n/).map(line => line.trim());
-  if (lines.length !== spec.lines.length || lines.some((line, index) => line !== spec.lines[index].trim())) return false;
-  appendFileSync(trackedFile(root, spec.path), "\n" + spec.lines.join("\n") + "\n");
+function appendCalendarTest(root: string, spec: NonNullable<TirionOptions["calendarTest"]>, answer: unknown): boolean {
+  const proposal = calendarProposal(answer, spec);
+  if (!proposal) return false;
+  const path = trackedFile(root, spec.path);
+  const source = readFileSync(path, "utf8");
+  if (!source.endsWith("\n") || source.includes(JSON.stringify(spec.title)) || source.includes("'" + spec.title + "'")) return false;
+  appendFileSync(path, "\n" + [
+    `${spec.testFunction}(${JSON.stringify(spec.title)}, ${proposal.async ? "async " : ""}() => {`,
+    ...proposal.statements.map(line => "  " + line),
+    "});",
+    "",
+  ].join("\n"));
   return true;
 }
 
@@ -367,11 +388,11 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
     const { root, home, provider, model, env, timeout } = validate(options);
     instructionsDirectory = mkdtempSync(join(home, "worker-instructions-"));
     const instructionsFile = join(instructionsDirectory, "instructions.txt");
-    const assertion = options.testAppend !== undefined || options.testBlock !== undefined;
+    const assertion = options.testAppend !== undefined || options.calendarTest !== undefined;
     const sourceLine = options.regexLine !== undefined || options.offsetLine !== undefined;
     const proposal = options.patchPaths !== undefined || assertion || sourceLine;
     writeFileSync(instructionsFile,
-      (assertion ? "Return only the requested TypeScript test block. Do not call any tools. " :
+      (assertion ? "Return only the JSON regression proposal. Do not call tools or edit files. " :
        sourceLine ? "Return only the replacement source line. Do not use tools, fences or explanations. " :
        proposal ? "You are a coding worker. Return a valid git unified diff starting with diff --git only. No explanation. " :
         "You are a coding worker. Use apply_patch to edit only the files named in the task. ") +
@@ -434,13 +455,13 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
           const answer: unknown = JSON.parse(result.stdout).final_text;
           const applied = options.testAppend
             ? appendGeneratedTest(root, options.testAppend, answer)
-            : options.testBlock ? appendGeneratedBlock(root, options.testBlock, answer)
+            : options.calendarTest ? appendCalendarTest(root, options.calendarTest, answer)
               : options.regexLine ? replaceGeneratedRegex(root, options.regexLine, answer)
               : options.offsetLine ? replaceGeneratedOffset(root, options.offsetLine, answer)
               : applyGeneratedPatch(root, home, options.patchPaths!, answer);
           if (!applied) return { ...base, reason: assertion ? "assertion_policy_rejected" : "invalid_patch" };
         }
-        return { ...base, status: "succeeded" };
+        return { ...base, status: "succeeded", ...(assertion ? { authoredTest: "json-proposal-v1" } : {}) };
       }
     }
     if (finished.status === "cancelled" || options.signal?.aborted) {

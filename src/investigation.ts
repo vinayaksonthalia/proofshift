@@ -80,14 +80,21 @@ export function planInvestigation({repositoryPath, target}: {
   return [primary, ...candidates.filter(candidate => candidate !== primary)];
 }
 
-export function buildChallengerPrompt(candidate: InvestigationCandidate, testSource: string): string {
-  const path = candidate.target.testPaths[0];
+export function buildChallengerPrompt(
+  candidate: Pick<InvestigationCandidate, 'target'>,
+  context: { source: string; contract: string; tests: string; finding: unknown },
+): string {
+  const { path, line, before, after } = candidate.target.mutation;
   return [
-    'Return a valid git unified diff that appends exactly one Jest test to ' + path + '.',
-    'Use the existing imports and do not alter or remove any existing line or other file.',
-    'Use the exact test title ' + JSON.stringify(candidate.challengerTestName) + '.',
-    'Assert that parse(' + JSON.stringify(candidate.witness.input) + ') returns ' + candidate.witness.expected + '.',
-    'Current contents of ' + path + ':\n' + testSource,
+    'What regression assertion would detect this surviving mutation while protecting the public contract?',
+    'Choose a fresh duration string for parse and independently calculate the correct numeric result in milliseconds.',
+    'Return only a JSON object with the keys input (string) and expected (finite number).',
+    'Sonar finding: ' + JSON.stringify(context.finding),
+    'Mutation: ' + JSON.stringify({ path, line, before, after }),
+    'Public documentation:\n' + context.contract.split('\n').filter(line =>
+      /^type (Milliseconds|Seconds|Minutes|Hours|Days|Weeks|Months|Years) |^- If you pass/.test(line)).join('\n'),
+    'Original source:\n' + context.source.split('\n').slice(0, 148).join('\n'),
+    'Existing test calls:\n' + context.tests.split('\n').filter(line => /expect\(|^import /.test(line)).join('\n'),
   ].join('\n');
 }
 

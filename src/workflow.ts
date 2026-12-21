@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { runEngineer } from "./agents.ts";
-import { planInvestigation, buildHeldOutPatch, type InvestigationCandidate } from "./investigation.ts";
+import { planInvestigation, buildHeldOutPatch, buildChallengerPrompt } from "./investigation.ts";
 import { planDateInvestigation } from "./date-investigation.ts";
-import { dateCandidateHooks } from "./workflow-date.ts";
+import { dateCandidateHooks, dateChallengerContext } from "./workflow-date.ts";
 import { verifyDateOffsetRefactor } from "./date-refactor.ts";
 import { verifyMutation, type MutationTarget } from "./mutation.ts";
 import { GitHubForkError, type CheckAppRef, type GitHubFork } from "./github.ts";
@@ -37,21 +37,6 @@ export type WorkflowOptions = {
     verification?: { taskId: string; checkName: string; checkApp: CheckAppRef };
   };
 };
-
-export function isExactChallenger(base: string, changed: string, candidate: InvestigationCandidate): boolean {
-  if (!changed.startsWith(base)) return false;
-  const tail = changed.slice(base.length).trim();
-  const title = JSON.stringify(candidate.challengerTestName);
-  const input = JSON.stringify(candidate.witness.input);
-  const expected = String(candidate.witness.expected);
-  const statements = [
-    `it(${title}, () => {`,
-    `expect(parse(${input})).toBe(${expected});`,
-    "});",
-  ];
-  const actual = tail.split("\n").map(line => line.trim());
-  return actual.length === statements.length && actual.every((line, index) => line === statements[index]);
-}
 
 export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint> {
   const { repositoryPath, runDir, target, issueKey, sonarBranch, sonar, workerRoute, agentRoute, signal } = options;
@@ -112,18 +97,22 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
           if (state.survivor.verdict !== "survived") defer("mutation_did_not_survive");
           else run.save("investigate", "survivor_reproduced");
           break;
-        case "investigate":
+        case "investigate": {
+          const dateSource = dateCandidate && await withScratch(repositoryPath, revision, async workspacePath =>
+            dateChallengerContext(candidate.target, workspacePath).source);
           state.investigator = await runEngineer({
             ...agent, role: "investigator",
             evidence: {
-              baseline: state.baseline, experiment: state.survivor, witness: candidate.witness, mutation: candidate.target.mutation,
-              scope: "The registered finding and mutation are bound to the same pinned source. The proposed test protects the documented contract. The fresh independent replay will check the witness before any tests-improved decision.",
+              baseline: state.baseline, experiment: state.survivor, mutation: candidate.target.mutation,
+              contractIllustration: candidate.witness, source: dateSource,
+              scope: "The finding and mutation are bound to the same pinned source. A survived verdict confirms unchanged tests pass on pristine and mutated source. Judge whether the mutation is in the area flagged for review and could change the public behavior, based on the available contract. A mutation probes a gap in that area. It need not fix or reproduce the Sonar finding.",
             },
           });
           if (signal?.aborted) break;
           if (state.investigator.decision !== "strengthen") defer(state.investigator.reason);
           else run.save("challenge", "investigator_delegated");
           break;
+        }
         case "challenge": {
           if (state.challengerAttempts.length >= attemptsLimit) {
             defer("challenger_attempts_exhausted");
@@ -138,31 +127,26 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
               if (dateCandidate) {
                 const result = await dateCandidate.runChallenger(workspacePath, {
                   tirionHome: options.tirionHome, executable: options.tirionExecutable, route: workerRoute, signal,
+                  finding: state.baseline?.issues.find(issue => issue.key === issueKey),
                 });
                 attempt.worker = result.worker;
                 if (result.accepted) return capturePatch(workspacePath, candidate.target.testPaths);
                 return;
               }
               if (!msCandidate) return;
-              const fullPath = join(workspacePath, testPath);
-              const testSource = readFileSync(fullPath, "utf8");
-              const assertion = { path: testPath, title: candidate.challengerTestName, ...msCandidate.witness };
-              const prompt = [
-                "Write one top-level TypeScript Jest test that checks the documented millisecond conversion of " +
-                  JSON.stringify(assertion.input) + " with exact numeric expected value " + assertion.expected + ".",
-                "The parser is already imported as parse. Use the exact title " + JSON.stringify(assertion.title) + ".",
-                "Use double-quoted strings, it(title, () => { on line 1, expect(parse(input)).toBe(expected); on line 2, and }); on line 3.",
-                "Return only those three lines.",
-              ].join("\n");
+              const prompt = buildChallengerPrompt(msCandidate, {
+                tests: readFileSync(join(workspacePath, testPath), "utf8"),
+                source: readFileSync(join(workspacePath, candidate.target.mutation.path), "utf8"),
+                contract: readFileSync(join(workspacePath, "README.md"), "utf8"),
+                finding: state.baseline?.issues.find(issue => issue.key === issueKey),
+              });
               attempt.worker = await runTirion({
                 workspacePath, tirionHome: options.tirionHome, executable: options.tirionExecutable,
-                prompt, testAppend: assertion, route: workerRoute, signal,
+                prompt, route: workerRoute, signal, testAppend: {
+                  path: testPath, title: candidate.challengerTestName, heldOutInput: msCandidate.heldOut.input,
+                },
               });
               if (attempt.worker.status !== "succeeded") return;
-              if (!isExactChallenger(testSource, readFileSync(fullPath, "utf8"), msCandidate)) {
-                attempt.reason = "assertion_policy_rejected";
-                return;
-              }
               return capturePatch(workspacePath, candidate.target.testPaths);
             });
           } catch {
@@ -209,7 +193,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
           }
           state.verifier = await runEngineer({
             ...agent, role: "verifier",
-            evidence: { challenger, challengerPatch, replay: state.replay, heldOut: state.heldOut, witness: candidate.witness },
+            evidence: { challenger, challengerPatch, replay: state.replay, heldOut: state.heldOut, mutation: candidate.target.mutation, finding },
           });
           if (signal?.aborted) break;
           if (state.verifier.decision !== "accept-tests") defer(state.verifier.reason);

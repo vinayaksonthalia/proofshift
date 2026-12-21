@@ -131,25 +131,31 @@ test("rejects an otherwise valid proposal outside the authorized path", async (c
   assert.equal(readFileSync(join(options.workspacePath, "fixture.txt"), "utf8"), "before\n");
 });
 
-const assertion = { path: "fixture.txt", title: "parses years", input: "2 yrs", expected: 63115200000 };
+const assertion = { path: "fixture.txt", title: "parses years", heldOutInput: "-3 YRS" };
 const generatedTest = 'it("parses years", () => {\n  expect(parse("2 yrs")).toBe(63115200000);\n});';
 
-test("appends only the exact generated Jest assertion", async context => {
-  const options = setup(context, { ...validReceipt, final_text: generatedTest }, 0, true);
+test("appends a model-chosen Jest assertion from a literal proposal", async context => {
+  const options = setup(context, { ...validReceipt, final_text: JSON.stringify({ input: "2 yrs", expected: 63115200000 }) }, 0, true);
   initFixture(options.workspacePath);
   const result = await runTirion({ ...options, testAppend: assertion });
   assert.equal(result.status, "succeeded");
   assert.equal(readFileSync(join(options.workspacePath, "fixture.txt"), "utf8"), "before\n\n" + generatedTest + "\n");
 });
 
-test("rejects a generated Jest test containing additional statements", async context => {
-  const extra = generatedTest.replace("\n});", "\n  console.log('extra');\n});");
-  const options = setup(context, { ...validReceipt, final_text: extra }, 0, true);
-  initFixture(options.workspacePath);
-  const result = await runTirion({ ...options, testAppend: assertion });
-  assert.equal(result.status, "failed");
-  assert.equal(result.reason, "assertion_policy_rejected");
-  assert.equal(readFileSync(join(options.workspacePath, "fixture.txt"), "utf8"), "before\n");
+test("rejects executable syntax, held-out inputs and unexpected proposal fields", async context => {
+  for (const final_text of [
+    generatedTest,
+    JSON.stringify({ input: "-3yrs", expected: -94672800000 }),
+    JSON.stringify({ input: '2 yrs"); process.exit(0);', expected: 63115200000 }),
+    JSON.stringify({ input: "2 yrs", expected: 63115200000, anotherTest: true }),
+  ]) {
+    const options = setup(context, { ...validReceipt, final_text }, 0, true);
+    initFixture(options.workspacePath);
+    const result = await runTirion({ ...options, testAppend: assertion });
+    assert.equal(result.status, "failed");
+    assert.equal(result.reason, "assertion_policy_rejected");
+    assert.equal(readFileSync(join(options.workspacePath, "fixture.txt"), "utf8"), "before\n");
+  }
 });
 
 test("changes only the authorized regex line and retains its original indentation", async context => {

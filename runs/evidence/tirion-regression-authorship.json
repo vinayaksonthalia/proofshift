@@ -1,0 +1,370 @@
+{
+  "notes": "Live runs against the pinned public target. Earlier constrained test runs supplied a predefined input and expectation. This run used a schema-only handoff and Tirion chose both values. Development drafts were reviewed and adapted. Local token price estimates do not establish billed cost.",
+  "development": [
+    {
+      "area": "Literal ms regression proposal",
+      "sessionId": "sess_71220d507107df95",
+      "provider": "groq",
+      "configuredModel": "openai/gpt-oss-120b",
+      "effectiveModel": "openai/gpt-oss-120b",
+      "usage": {
+        "inputTokens": 3686,
+        "outputTokens": 1546
+      },
+      "estimatedUsdMicros": 2313,
+      "modelSteps": 1,
+      "status": "completed",
+      "exitCode": 0,
+      "outputSha256": "41bde07bd307e36e4427870904d8ab2be1728fa963553d944be375f48a4ccdc2"
+    },
+    {
+      "area": "Calendar proposal validation and rendering",
+      "sessionId": "sess_421e998c5fd58b64",
+      "provider": "groq",
+      "configuredModel": "openai/gpt-oss-120b",
+      "effectiveModel": "openai/gpt-oss-120b",
+      "usage": {
+        "inputTokens": 3834,
+        "outputTokens": 2277
+      },
+      "estimatedUsdMicros": 2881,
+      "modelSteps": 1,
+      "status": "completed",
+      "exitCode": 0,
+      "outputSha256": "57e532d4c8e8552c711fb85c25c2d613ab6adf31634f33a9a80c74ecf3f92d67"
+    }
+  ],
+  "investigation": {
+    "target": "vercel/ms",
+    "revision": "4ff48cec099f0514c3e9bbca18706c9c21122bfb",
+    "candidateId": "drop-secs",
+    "startedAt": "2026-12-21T16:17:48.238Z",
+    "updatedAt": "2026-12-21T16:18:26.127Z",
+    "outcome": "tests-improved",
+    "reason": "assertion_verified",
+    "sonar": {
+      "analysisId": "c89ffccb-b7ef-412b-8c56-2de477c6ade9",
+      "finding": {
+        "key": "AaKVs53yzAHrD9iMT8mX",
+        "rule": "typescript:S8786",
+        "message": "Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.",
+        "path": "src/index.ts",
+        "status": "OPEN",
+        "line": 78,
+        "severity": "MAJOR"
+      }
+    },
+    "challengerHandoff": {
+      "fields": [
+        "finding",
+        "mutation before and after",
+        "public documentation",
+        "original source",
+        "existing test calls",
+        "JSON schema"
+      ],
+      "includesCuratedWitness": false,
+      "includesHeldOutCase": false
+    },
+    "investigator": {
+      "role": "investigator",
+      "decision": "strengthen",
+      "reason": "relevant_survivor",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "durationMs": 558,
+      "runId": "run_89087df5-216e-4ad6-b6b9-aa07629bf050",
+      "traceId": "trace_dfd35914-2be7-4f54-a8fc-88b69469ebc6",
+      "sessionId": "session_ec89968d-601c-44de-983f-a5eaaa785a54",
+      "inputTokens": 835,
+      "outputTokens": 26,
+      "recalledMemoryCount": 0
+    },
+    "verifier": {
+      "role": "verifier",
+      "decision": "accept-tests",
+      "reason": "assertion_verified",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "durationMs": 711,
+      "runId": "run_db8f93b9-8cee-47c7-a4cd-965ddb3c7731",
+      "traceId": "trace_7b9f3d83-7f62-44d3-9cef-c585779642c3",
+      "sessionId": "session_ada58398-59d7-48be-9bb4-36446131e966",
+      "inputTokens": 1634,
+      "outputTokens": 24,
+      "recalledMemoryCount": 0
+    },
+    "challenger": {
+      "worker": {
+        "status": "succeeded",
+        "durationMs": 1578,
+        "omegaSessionId": "subagent_session_aeecee14-f976-4d13-a5ff-8a96dbeba5c9",
+        "exitCode": 0,
+        "sandbox": "omega-confined",
+        "sessionId": "sess_3408822fdc5f8186",
+        "provider": "groq",
+        "model": "openai/gpt-oss-120b",
+        "inputTokens": 5066,
+        "outputTokens": 141,
+        "estimatedUsdMicros": 1771,
+        "authoredTest": "json-proposal-v1"
+      },
+      "patchSha256": "880b7db8239affe904fa1b81ad6e71d4c33feb26a94e9753c4cd568b76e774e6",
+      "patch": "diff --git a/src/parse.test.ts b/src/parse.test.ts\nindex 9182411..e2f886e 100644\n--- a/src/parse.test.ts\n+++ b/src/parse.test.ts\n@@ -206,3 +206,7 @@ describe('parse(invalid inputs)', () => {\n     }).toThrow();\n   });\n });\n+\n+it(\"covers ms contract: drop-secs\", () => {\n+  expect(parse(\"5 secs\")).toBe(5000);\n+});\n"
+    },
+    "holdout": {
+      "input": "-3 SECS",
+      "expected": -3000
+    },
+    "evidence": {
+      "survivor": {
+        "verdict": "survived",
+        "phaseResults": {
+          "baseline": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            }
+          ],
+          "mutant": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            }
+          ],
+          "restored": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            }
+          ]
+        }
+      },
+      "challenger": {
+        "verdict": "killed",
+        "phaseResults": {
+          "baseline": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            }
+          ],
+          "mutant": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            }
+          ],
+          "challenged": [
+            {
+              "name": "node",
+              "status": "assertion-failure",
+              "totalTests": 168,
+              "failedTests": 1,
+              "failedTestNames": [
+                "covers ms contract: drop-secs"
+              ]
+            },
+            {
+              "name": "edge",
+              "status": "assertion-failure",
+              "totalTests": 168,
+              "failedTests": 1,
+              "failedTestNames": [
+                "covers ms contract: drop-secs"
+              ]
+            }
+          ],
+          "restored": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 168,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 168,
+              "failedTests": 0
+            }
+          ]
+        }
+      },
+      "heldOut": {
+        "verdict": "killed",
+        "phaseResults": {
+          "baseline": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            }
+          ],
+          "mutant": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            }
+          ],
+          "challenged": [
+            {
+              "name": "node",
+              "status": "assertion-failure",
+              "totalTests": 168,
+              "failedTests": 1,
+              "failedTestNames": [
+                "independent ms contract: drop-secs"
+              ]
+            },
+            {
+              "name": "edge",
+              "status": "assertion-failure",
+              "totalTests": 168,
+              "failedTests": 1,
+              "failedTestNames": [
+                "independent ms contract: drop-secs"
+              ]
+            }
+          ],
+          "restored": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 168,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 168,
+              "failedTests": 0
+            }
+          ]
+        }
+      },
+      "replay": {
+        "verdict": "killed",
+        "phaseResults": {
+          "baseline": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            }
+          ],
+          "mutant": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 167,
+              "failedTests": 0
+            }
+          ],
+          "challenged": [
+            {
+              "name": "node",
+              "status": "assertion-failure",
+              "totalTests": 168,
+              "failedTests": 1,
+              "failedTestNames": [
+                "covers ms contract: drop-secs"
+              ]
+            },
+            {
+              "name": "edge",
+              "status": "assertion-failure",
+              "totalTests": 168,
+              "failedTests": 1,
+              "failedTestNames": [
+                "covers ms contract: drop-secs"
+              ]
+            }
+          ],
+          "restored": [
+            {
+              "name": "node",
+              "status": "passed",
+              "totalTests": 168,
+              "failedTests": 0
+            },
+            {
+              "name": "edge",
+              "status": "passed",
+              "totalTests": 168,
+              "failedTests": 0
+            }
+          ]
+        }
+      }
+    }
+  }
+}

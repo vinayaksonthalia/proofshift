@@ -101,7 +101,8 @@ export async function runEngineer({
   const memory = new FileMemoryStore(memoryPath ?? join(runDir, 'memory.json'));
 
   const accepted = role === 'investigator' ? 'strengthen' : role === 'verifier' ? 'accept-tests' : 'accept-refactor';
-  const acceptanceReason = role === 'investigator' ? 'relevant_survivor' : role === 'verifier' ? 'assertion_verified' : 'candidate_verified';
+  const acceptanceReasons = role === 'investigator' ? ['relevant_survivor'] :
+    role === 'verifier' ? ['assertion_verified', 'local_assertion_verified'] : ['candidate_verified'];
   const deferralReasons = role === 'investigator' ? ['insufficient_evidence', 'contract_unclear'] : role === 'verifier' ? ['insufficient_evidence', 'assertion_weak', 'replay_failed'] : ['insufficient_evidence', 'gate_missing', 'behavior_mismatch'];
   // Role-specific instructions
   const roleInstructions: Record<
@@ -109,9 +110,9 @@ export async function runEngineer({
     string
   > = {
     investigator:
-      'You are the investigator. Analyze the exact-revision Sonar finding, complexity, coverage, and mutation experiment against the documented contract. Strengthen only for a surviving, behavior-changing relevant mutation; otherwise defer.',
+      'You are the investigator. Match the pinned finding to the changed source. Check whether existing tests passed both before and during mutation and identify whether a public contract can distinguish them. Cloud and local SonarJS findings both support investigation. Defer when the contract or relevant survival is unclear.',
     verifier:
-      'You are the independent verifier. Examine the challenger assertion, restored and mutated suites, independent held-out replay, and immutable patch evidence. Accept tests only if all evidence supports a meaningful new regression test; otherwise defer.',
+      'You are the independent verifier of tests. Check the actual new assertion for a concrete public-contract expectation and inspect original, mutated, challenged and restored results. A killed verdict means the test runner confirmed the focused matcher failed under mutation and the restored suite passed, with the original tests preserved. A held-out replay uses a separate assertion on the same mutation. Positive local test evidence can justify accept-tests with local_assertion_verified; cloud gate evidence is only required for accepting a refactor. Defer for missing evidence, weak assertions or failed replay.',
     'refactor-verifier':
       'You are the independent verifier. Review the refactor, protected tests and independent behavior probes, and candidate-specific Sonar quality evidence. Accept a refactor only with a matching passing quality gate and preserved behavior evidence; otherwise defer.',
   };
@@ -122,7 +123,7 @@ export async function runEngineer({
     name: role,
     model: 'falsegreen-model',
     instructions: roleInstructions[role] + " Consider recalled role-specific decisions to identify missing evidence; judge this case from its current evidence. " +
-      `Return JSON exactly {"decision":"${accepted}","reason":"${acceptanceReason}"} if justified, or {"decision":"defer","reason":"<one of ${deferralReasons.join(", ")}>"}. No other text.`,
+      `Return one JSON object with exactly decision and reason. Decision ${accepted} allows reason ${acceptanceReasons.join(" or ")}. Decision defer allows reason ${deferralReasons.join(", ")}. No other text.`,
     tools: [], // No tools required for this task
     sandbox: { mode: 'none' },
     memory: {
@@ -184,7 +185,7 @@ export async function runEngineer({
 
     const answer = parsed as Record<string, unknown>;
     if (Object.keys(answer).length !== 2 || typeof answer.decision !== "string" || typeof answer.reason !== "string" ||
-        !((answer.decision === accepted && answer.reason === acceptanceReason) ||
+        !((answer.decision === accepted && acceptanceReasons.includes(answer.reason)) ||
           (answer.decision === "defer" && deferralReasons.includes(answer.reason)))) {
       throw new Error("Invalid decision or reason");
     }

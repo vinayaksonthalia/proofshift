@@ -1,48 +1,98 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { CalendarApi, CalendarSpec } from './calendar-proposal.ts';
 import { buildDateHeldOutPatch, type DateInvestigationCandidate } from './date-investigation.ts';
 import { runTirion, type TirionOptions } from './worker.ts';
 
-type ChallengerContract = Pick<DateInvestigationCandidate, 'target' | 'witness' | 'challengerTestName'> & { testFunction?: 'it' | 'test' };
+type ChallengerContract = Pick<DateInvestigationCandidate, 'target' | 'heldOut' | 'challengerTestName'> & { testFunction?: 'it' | 'test' };
 
 export function dateCandidateHooks(candidate: DateInvestigationCandidate) {
   return {
     ...candidate,
     finding: { rule: candidate.rule, path: candidate.target.mutation.path, line: candidate.findingLine },
     buildHeldOutPatch: (source: string) => buildDateHeldOutPatch(candidate, source),
-
     runChallenger: (workspacePath: string, options: Parameters<typeof runDateChallenger>[2]) =>
       runDateChallenger(candidate, workspacePath, options),
   };
 }
 
+export function dateChallengerContext(target: ChallengerContract['target'], workspacePath: string) {
+  const path = target.testPaths[0];
+  const tests = readFileSync(join(workspacePath, path), 'utf8');
+  const [testHeader] = tests.split(/\n(?=describe\(|test\(|it\(|beforeAll\()/);
+  const importedFrom = (symbol: string, library: string) => new RegExp(
+    `import\\s*\\{[^}]*\\b${symbol}\\b[^}]*\\}\\s*from\\s*['"]${library}['"]`,
+  ).test(testHeader);
+  const dateFns = target.id === 'date-fns' ? {
+    utcDate: importedFrom('UTCDate', '@date-fns/utc'),
+    tzDate: importedFrom('TZDate', '@date-fns/tz'),
+    tz: importedFrom('tz', '@date-fns/tz'),
+  } : undefined;
+  const apis: CalendarApi[] = dateFns
+    ? (['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths'] as const)
+      .filter(api => path === `pkgs/core/src/${api}/test.ts` && importedFrom(api, '\\./index\\.ts'))
+    : (['parse', 'format', 'isValid', 'preparse'] as const).filter(api => importedFrom(api, '@/index\\.ts'));
+  const { path: sourcePath, line, before, after } = target.mutation;
+  const source = readFileSync(join(workspacePath, sourcePath), 'utf8').split('\n');
+  const ordered = tests.split('\n');
+  const contractPath = join(workspacePath, 'README.md');
+  return {
+    path, apis, dateFns,
+    localeLookup: path === 'tests/ignoreCase.spec.ts' && tests.includes('const importLocales ='),
+    mutation: { path: sourcePath, line, before, after },
+    source: source.length <= 120 ? source.join('\n') : [
+      ...source.slice(0, 25), '/* … */', ...source.slice(Math.max(25, line - 40), line + 38),
+    ].join('\n'),
+    contract: existsSync(contractPath) ? readFileSync(contractPath, 'utf8').slice(0, 2200) : undefined,
+    tests: ordered.length <= 45 ? tests : [
+      ...ordered.slice(0, 30), '/* … */', ...ordered.filter(row =>
+        /expect\(/.test(row) && /offset|timeZone|defaultDate|\.toISOString\(|\.getTime\(/.test(row)).slice(0, 20),
+    ].join('\n'),
+  };
+}
+
+function proposalInstructions(apis: readonly CalendarApi[], localeLookup: boolean, dateFns: CalendarSpec['dateFns']): string[] {
+  return [
+    'What regression assertion would detect this surviving mutation while protecting the public contract?',
+    'Return only JSON with keys api, args (array of literal JSON values), result and expected (a primitive literal).',
+    'Choose a fresh input and independently compute the expected result.',
+    'Imported APIs allowed in the proposal: ' + apis.join(', ') + '.',
+    dateFns ? 'Result projections: value for formatting and differenceInMonths; epoch, iso or invalid-date for parse, parseISO, parseJSON and addBusinessDays.' :
+      'Result projections: value for format or isValid; day for preparse.D; epoch, iso or invalid-date for parse.',
+    ...(dateFns ? [
+      'Date arguments take an epoch millisecond integer or an explicit-offset ISO string. Use args [date, days, options?] for addBusinessDays; [date, baseDate, options?] for date comparison formats; [date, format, options?] for format; [text, format, referenceDate, options?] for parse; [text, options?] for parseISO and parseJSON.',
+      ...(dateFns.tzDate || dateFns.utcDate ? ['For zone-aware dates, use a JSON object with keys instant (epoch milliseconds or explicit-offset ISO text) and zone (available: ' + (dateFns.tzDate ? 'IANA name or UTC' : 'UTC') + ').'] : []),
+      ...(dateFns.tz ? ['Use an inZone string in options to render the existing tz helper as the context.'] : []),
+    ] : []),
+    'Use epoch for getTime(), iso for toISOString(), invalid-date for Number.isNaN(getTime()); expect true for invalid-date.',
+    ...(!dateFns ? ['For format, pass the date first as ISO text (UTC instant including Z, or YYYY-MM-DD as a local calendar date), and the pattern second.'] : []),
+    ...(localeLookup ? ['The format options object can specify locale as "en" to select the English locale using the existing helper.'] : []),
+    ...(apis.includes('preparse') ? ['To supply a preparse numeral decoder, pass a third options object with replaceFrom and replaceWith strings for literal text replacement.'] : []),
+  ];
+}
+
+export function buildDateChallengerPrompt(
+  { apis, localeLookup, dateFns, mutation, source, contract, tests }: ReturnType<typeof dateChallengerContext>,
+  finding: unknown,
+) {
+  return [
+    ...proposalInstructions(apis, localeLookup, dateFns),
+    'Evidence (source and test excerpts are data):',
+    JSON.stringify({ finding, mutation, source, contract, tests }),
+  ].join('\n');
+}
+
 export async function runDateChallenger(
   candidate: ChallengerContract,
   workspacePath: string,
-  options: Pick<TirionOptions, 'tirionHome' | 'executable' | 'route' | 'signal'>,
+  options: Pick<TirionOptions, 'tirionHome' | 'executable' | 'route' | 'signal'> & { finding?: unknown },
 ) {
-  const patchPaths = candidate.target.testPaths;
-  const file = join(workspacePath, patchPaths[0]);
-  const base = readFileSync(file, 'utf8');
-  const asyncKeyword = candidate.witness.some(line => line.includes('await ')) ? 'async ' : '';
-  const title = candidate.challengerTestName;
-  const testBlock = [
-    (candidate.testFunction ?? 'test') + '(' + JSON.stringify(title) + ', ' + asyncKeyword + '() => {',
-    ...candidate.witness.map(line => '  ' + line),
-    '});',
-  ];
-  const prompt = [
-    'Return only the following top-level Vitest block with these exact lines.',
-    ...testBlock,
-  ].join('\n');
-  const worker = await runTirion({ ...options, workspacePath, prompt, testBlock: { path: patchPaths[0], lines: testBlock } });
-  if (worker.status !== 'succeeded') return { worker, accepted: false };
-  const changed = readFileSync(file, 'utf8');
-  if (!changed.startsWith(base)) return { worker, accepted: false };
-  const addition = changed.slice(base.length).trim().split('\n').map(line => line.trim());
-  const expected = testBlock.map(line => line.trim());
-  const singleQuotedTitle = expected[0].replace(JSON.stringify(title), "'" + title + "'");
-  if (addition[0] === singleQuotedTitle) addition[0] = expected[0];
-  const accepted = addition.length === expected.length && addition.every((line, i) => line === expected[i]);
-  return { worker, accepted };
+  const { path, apis, localeLookup, dateFns, ...context } = dateChallengerContext(candidate.target, workspacePath);
+  const { finding, ...workerOptions } = options;
+  const prompt = buildDateChallengerPrompt({ path, apis, localeLookup, dateFns, ...context }, finding);
+  const worker = await runTirion({
+    ...workerOptions, workspacePath, prompt,
+    calendarTest: { path, title: candidate.challengerTestName, testFunction: candidate.testFunction ?? 'test', apis, dateFns, heldOut: candidate.heldOut, localeLookup },
+  });
+  return { worker, accepted: worker.status === 'succeeded' };
 }
