@@ -21,7 +21,6 @@ const types = [
   "type Milliseconds = 'milliseconds' | 'millisecond' | 'msecs' | 'msec' | 'ms';",
 ];
 const source = types.join('\n') + '\n'.repeat(69) + '  const match =\n' + originalLine + '\n      str,\n    );\n';
-assert.equal(source.split('\n')[77], originalLine);
 const challenge = [
   'diff --git a/src/parse.test.ts b/src/parse.test.ts',
   '--- a/src/parse.test.ts',
@@ -73,6 +72,7 @@ writeFileSync(report,JSON.stringify({success:true,wasInterrupted:false,numRuntim
 }
 
 test('accepts only the semantics-preserving regex simplification and frozen suites', async t => {
+  assert.equal(source.split('\n')[77], originalLine);
   const {repositoryPath, target, git} = fixture();
   t.after(() => rmSync(repositoryPath,{recursive:true,force:true}));
   const worktrees = git('worktree','list','--porcelain');

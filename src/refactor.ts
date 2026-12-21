@@ -247,5 +247,5 @@ function buildDifferentialInputs(source: string): string[] {
   if (probeSet.size > 7000 || [...probeSet].some(value => value.length > 120)) {
     throw new Error('Differential probe budget exceeded');
   }
-  return [...probeSet].sort();
+  return [...probeSet];
 }
