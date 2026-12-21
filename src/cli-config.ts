@@ -6,11 +6,18 @@ export function route(prefix: "AGENT" | "WORKER"): TirionRoute {
   const provider = process.env[`FALSEGREEN_${prefix}_PROVIDER`] ?? "ollama";
   if (provider !== "ollama" && provider !== "groq" && provider !== "openrouter") throw new Error("Invalid model provider");
   const defaults = { ollama: "gemma4:12b-mlx", groq: "openai/gpt-oss-120b", openrouter: "z-ai/glm-5.3:free" };
-  const selected = {
+  const selected: TirionRoute = {
     provider, model: process.env[`FALSEGREEN_${prefix}_MODEL`] || defaults[provider],
     apiKey: provider === "groq" ? process.env.GROQ_API_KEY : provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined,
   };
   assertFreeRoute(selected);
+  const fallbackModel = process.env[`FALSEGREEN_${prefix}_FALLBACK_MODEL`];
+  if (fallbackModel) {
+    const fallback = { provider: "openrouter" as const, model: fallbackModel, apiKey: process.env.OPENROUTER_API_KEY };
+    if (provider === "openrouter" || !fallbackModel.endsWith(":free")) throw new Error("Fallback requires a separate explicit OpenRouter free model");
+    assertFreeRoute(fallback);
+    selected.fallback = fallback;
+  }
   return selected;
 }
 
@@ -23,6 +30,7 @@ export function configureTirionHome(home: string, worker: TirionRoute) {
   writeFileSync(join(config, "user-settings.toml"), [
     `build_base_model_fallback = ${JSON.stringify(worker.model)}`,
     `[provider_profiles.${worker.provider}.authentication.primary]`, authorization,
+    ...(worker.fallback ? ['[provider_profiles.openrouter.authentication.primary]', 'source = "environment"', 'name = "OPENROUTER_API_KEY"'] : []),
     "[model_profiles.falsegreen]", `provider_profile = "${worker.provider}"`, `base_model = ${JSON.stringify(worker.model)}`,
     "[roles]", ...roles.map(role => role + ' = "falsegreen"'),
     "[routing]", "enabled = false", "judge_enabled = false",

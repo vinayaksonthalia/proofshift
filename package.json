@@ -29,6 +29,7 @@
   "dependencies": {
     "@future-agi/omega-core": "1.8.3",
     "@future-agi/omega-memory": "1.8.3",
-    "@future-agi/omega-sdk": "1.8.3"
+    "@future-agi/omega-sdk": "1.8.3",
+    "acorn": "8.15.0"
   }
 }

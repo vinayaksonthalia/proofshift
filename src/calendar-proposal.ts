@@ -36,7 +36,7 @@ function dateFnsInstant(value: unknown, support: NonNullable<CalendarSpec['dateF
   const fields = typeof value === 'object' && value !== null ? value as Record<string, unknown> : { instant: value };
   const { instant, zone, ...other } = fields;
   const time = typeof instant === 'number' ? instant :
-    typeof instant === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/.test(instant) ? Date.parse(instant) : NaN;
+    typeof instant === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(instant) ? Date.parse(instant) : Number.NaN;
   if (Object.keys(other).length || !Number.isSafeInteger(time) || Math.abs(time) > 8.64e15) return;
   if (zone === undefined) return { time, expression: `new Date(${time})` };
   if (typeof zone !== 'string' || !/^[a-zA-Z0-9_+:/-]{1,80}$/.test(zone)) return;

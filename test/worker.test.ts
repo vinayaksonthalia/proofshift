@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { runTirion } from "../src/worker.ts";
+import { runTirion, workerRouteForAttempt } from "../src/worker.ts";
 
 const sentinel = "fixture-credential-must-not-appear";
 const validReceipt = {
@@ -172,12 +172,21 @@ test("changes only the authorized regex line and retains its original indentatio
 
 test("replaces only the pinned offset truncation expression", async context => {
   const original = "  return { value: (value / 100 | 0) * -60 - value % 100 };";
-  const replacement = "return { value: Math.trunc(value / 100) * -60 - value % 100 };";
-  const options = setup(context, { ...validReceipt, final_text: replacement }, 0, true);
+  const expression = "(value - value % 100) / 100";
+  const replacement = "return { value: (" + expression + ") * -60 - value % 100 };";
+  const options = setup(context, { ...validReceipt, final_text: expression }, 0, true);
   initFixture(options.workspacePath);
   const path = join(options.workspacePath, "fixture.txt");
   writeFileSync(path, "prefix\n" + original + "\nsuffix\n");
   const result = await runTirion({ ...options, offsetLine: { path: "fixture.txt", line: 2 } });
   assert.equal(result.status, "succeeded");
   assert.equal(readFileSync(path, "utf8"), "prefix\n  " + replacement + "\nsuffix\n");
+});
+
+test("switches to explicitly free fallback only after provider unavailability", () => {
+  const fallback = { provider: "openrouter" as const, model: "google/gemma-4-31b-it:free", apiKey: sentinel };
+  const primary = { provider: "groq" as const, model: "openai/gpt-oss-120b", apiKey: sentinel, fallback };
+  assert.equal(workerRouteForAttempt(primary), primary);
+  assert.equal(workerRouteForAttempt(primary, { status: "failed", durationMs: 0, reason: "assertion_policy_rejected" }), primary);
+  assert.equal(workerRouteForAttempt(primary, { status: "failed", durationMs: 0, reason: "provider_unavailable" }), fallback);
 });

@@ -10,7 +10,7 @@ import { verifyMutation, type MutationTarget } from "./mutation.ts";
 import { GitHubForkError, type CheckAppRef, type GitHubFork } from "./github.ts";
 import { verifyGuardedRefactor } from "./refactor.ts";
 import type { SonarCloud } from "./sonar.ts";
-import { runTirion, type TirionRoute } from "./worker.ts";
+import { runTirion, workerRouteForAttempt, type TirionRoute } from "./worker.ts";
 import { openRun, digest, withScratch, capturePatch, runGit, type Checkpoint, type WorkflowStage } from "./workflow-store.ts";
 
 export type WorkflowOptions = {
@@ -64,7 +64,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
   const revision = target.revision;
   const run = openRun(runDir, {
     targetId: target.id, revision, candidateId: candidate.id, issueKey, sonarBranch,
-    configHash: digest(JSON.stringify({ target, attemptsLimit, ...(options.testsOnly ? { testsOnly: true } : {}) })),
+    configHash: digest(JSON.stringify({ target, attemptsLimit, ...(workerRoute.fallback ? { workerFallback: workerRoute.fallback.model } : {}), ...(agentRoute.fallback ? { agentFallback: agentRoute.fallback.model } : {}), ...(options.testsOnly ? { testsOnly: true } : {}) })),
   });
   const { state } = run;
   const request = { repositoryPath, target: candidate.target };
@@ -98,15 +98,23 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
           else run.save("investigate", "survivor_reproduced");
           break;
         case "investigate": {
-          const dateSource = dateCandidate && await withScratch(repositoryPath, revision, async workspacePath =>
-            dateChallengerContext(candidate.target, workspacePath).source);
+          const source = await withScratch(repositoryPath, revision, async workspacePath => {
+            if (dateCandidate) {
+              const context = dateChallengerContext(candidate.target, workspacePath);
+              return { source: context.source, contract: context.contract };
+            }
+            return {
+              source: readFileSync(join(workspacePath, candidate.target.mutation.path), "utf8").split("\n").slice(0, 148).join("\n"),
+              contract: readFileSync(join(workspacePath, "README.md"), "utf8").slice(0, 4000),
+            };
+          });
           state.investigator = await runEngineer({
             ...agent, role: "investigator",
             evidence: {
-              baseline: state.baseline, experiment: state.survivor, mutation: candidate.target.mutation,
-              contractIllustration: candidate.witness, source: dateSource,
-              scope: "The finding and mutation are bound to the same pinned source. A survived verdict confirms unchanged tests pass on pristine and mutated source. Judge whether the mutation is in the area flagged for review and could change the public behavior, based on the available contract. A mutation probes a gap in that area. It need not fix or reproduce the Sonar finding.",
+              finding, revision, experimentVerdict: state.survivor?.verdict, mutation: candidate.target.mutation,
+              scope: "The finding and mutation are bound to the same pinned source. A survived verdict confirms unchanged tests pass on pristine and mutated source. A mutation probes a gap in the area flagged for review. It need not fix or reproduce the Sonar finding.",
             },
+            evidenceSections: { finding: state.baseline, execution: state.survivor, source },
           });
           if (signal?.aborted) break;
           if (state.investigator.decision !== "strengthen") defer(state.investigator.reason);
@@ -119,6 +127,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             break;
           }
           const attempt = { attempt: state.challengerAttempts.length + 1 } as Checkpoint["challengerAttempts"][number];
+          const selectedRoute = workerRouteForAttempt(workerRoute, state.challengerAttempts.at(-1)?.worker);
           state.challengerAttempts.push(attempt);
           run.save("challenge", "challenger_started", attempt.attempt);
           let patch: string | undefined;
@@ -126,7 +135,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             patch = await withScratch(repositoryPath, revision, async workspacePath => {
               if (dateCandidate) {
                 const result = await dateCandidate.runChallenger(workspacePath, {
-                  tirionHome: options.tirionHome, executable: options.tirionExecutable, route: workerRoute, signal,
+                  tirionHome: options.tirionHome, executable: options.tirionExecutable, route: selectedRoute, signal,
                   finding: state.baseline?.issues.find(issue => issue.key === issueKey),
                 });
                 attempt.worker = result.worker;
@@ -142,7 +151,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
               });
               attempt.worker = await runTirion({
                 workspacePath, tirionHome: options.tirionHome, executable: options.tirionExecutable,
-                prompt, route: workerRoute, signal, testAppend: {
+                prompt, route: selectedRoute, signal, testAppend: {
                   path: testPath, title: candidate.challengerTestName, heldOutInput: msCandidate.heldOut.input,
                 },
               });
@@ -165,7 +174,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
           if (signal?.aborted) break;
           if (attempt.worker?.status === "failed" && !attempt.worker.sessionId && attempt.worker.exitCode !== 75) {
             defer("worker_startup_failed");
-          } else if (attempt.worker?.reason === "provider_unavailable" && attempt.attempt < attemptsLimit) {
+          } else if (attempt.worker?.reason === "provider_unavailable" && attempt.attempt < attemptsLimit && !workerRoute.fallback) {
             await delay(5_000 * attempt.attempt, undefined, { signal }).catch(error => {
               if (!signal?.aborted) throw error;
             });
@@ -222,6 +231,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             break;
           }
           const attempt = { attempt: state.refactorAttempts.length + 1 } as Checkpoint["refactorAttempts"][number];
+          const selectedRoute = workerRouteForAttempt(workerRoute, state.refactorAttempts.at(-1)?.worker);
           state.refactorAttempts.push(attempt);
           run.save("refactor", "refactor_started", attempt.attempt);
           const { path, line } = candidate.target.mutation;
@@ -230,9 +240,12 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             patch = await withScratch(repositoryPath, revision, async workspacePath => {
               const sourceLine = readFileSync(join(workspacePath, path), "utf8").split("\n")[line - 1];
               const prompt = dateCandidate ? [
-                "Address Sonar S7767. Return only the replacement TypeScript statement on one line with no code fence.",
-                "Replace the bounded offset's bitwise truncation with Math.trunc. Keep the variable names and every other operation.",
-                sourceLine,
+                "What pure expression would you use to resolve the Sonar warning in the highlighted offset calculation?",
+                "Return just the JavaScript expression replacing the parenthesized quotient immediately before multiplication by -60. Keep the operand name exactly as shown.",
+                "The operand is a bounded signed HHMM offset. Division must produce the correct whole hours, preserving the observable signed offset.",
+                "Use the existing operand and numeric arithmetic or standard pure Math rounding functions. No bitwise operators.",
+                "Sonar finding: " + JSON.stringify(state.baseline?.issues.find(issue => issue.key === issueKey)),
+                "Original source: " + sourceLine,
               ].join("\n") : [
                 "Return only the replacement regex line, including the existing /i.exec( suffix. No Markdown or explanation.",
                 "Resolve Sonar S8786 by replacing the value group's numeric grammar with an optional minus followed by a noncapturing alternation.",
@@ -242,7 +255,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
               ].join("\n");
               attempt.worker = await runTirion({
                 workspacePath, tirionHome: options.tirionHome, executable: options.tirionExecutable,
-                prompt, ...(dateCandidate ? { offsetLine: { path, line } } : { regexLine: { path, line } }), route: workerRoute, signal,
+                prompt, ...(dateCandidate ? { offsetLine: { path, line } } : { regexLine: { path, line } }), route: selectedRoute, signal,
               });
               if (attempt.worker.status === "succeeded") return capturePatch(workspacePath, [path]);
             });
@@ -293,10 +306,10 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
                 baseSha: revision,
                 key: digest(JSON.stringify([candidate.id, issueKey, challenger.patchSha256, refactor.patchSha256])),
                 files, write: true,
-                title: dateCandidate ? "Use Math.trunc for compact timezone offsets" :
+                title: dateCandidate ? "Use explicit truncation for compact timezone offsets" :
                   "FalseGreen: simplify the ms parser regex and protect the " + candidate.id + " regression",
                 body: (dateCandidate
-                  ? "Use Math.trunc to compute the hours in compact timezone offsets. Add a regression for parsing +0545 as UTC. The pinned Vitest suite and signed offset probes passed locally. "
+                  ? "Compute truncated hours explicitly for compact timezone offsets. Add the verified offset regression. The pinned Vitest suite and signed offset probes passed locally. "
                   : "The pinned Jest suite, held-out mutation replay, and independent regex probes passed locally. ") +
                   "Final acceptance awaits the exact revision's GitHub check and SonarQube quality gate.",
               });

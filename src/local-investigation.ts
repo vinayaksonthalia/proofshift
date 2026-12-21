@@ -2,7 +2,7 @@ import { runEngineer } from './agents.ts';
 import type { CampaignCandidate } from './campaign.ts';
 import { buildDateTestPatch } from './date-investigation.ts';
 import { verifyMutation, type MutationEvidence, type MutationTarget } from './mutation.ts';
-import type { TirionRoute } from './worker.ts';
+import { workerRouteForAttempt, type TirionRoute } from './worker.ts';
 import { dateChallengerContext, runDateChallenger } from './workflow-date.ts';
 import { capturePatch, digest, openRun, runGit, withScratch } from './workflow-store.ts';
 
@@ -48,7 +48,7 @@ function summarizeMutation(evidence: MutationEvidence | undefined) {
       skippedTests: results.reduce((count, suite) => count + (suite.skippedTests ?? 0), 0),
       suiteElapsedMs: results.reduce((ms, suite) => ms + suite.elapsedMs, 0),
       failures: results.filter(suite => suite.status !== 'passed').slice(0, 4).map(suite => ({
-        name: suite.name, status: suite.status, failedTestNames: suite.failedTestNames,
+        name: suite.name, status: suite.status, failedTestNames: suite.failedTestNames?.slice(0, 4).map(name => name.slice(0, 150)),
         failedTests: suite.failedTests,
       })),
     }])),
@@ -104,19 +104,20 @@ export async function runLocalInvestigation({
           else defer('Mutation did not pass the unchanged suite.');
           break;
         case 'investigate': {
-          const { source, contract, apis } = await withScratch(repositoryPath, target.revision, workspacePath =>
-            Promise.resolve(dateChallengerContext(target, workspacePath)));
+          if (!witness.length || !heldOut.length) { defer('Local independent contract witnesses are missing.'); break; }
+          const { source, contract, apis } = await withScratch(repositoryPath, target.revision, async workspacePath =>
+            dateChallengerContext(target, workspacePath));
           state.investigator = await runEngineer({
             ...agent, role: 'investigator',
             evidence: {
-              localFinding, mutation: target.mutation, experiment: summarizeMutation(state.survivor), source, contract, publicApis: apis,
-              contractIllustration: witness,
-              scope: 'The audit verified the finding and mutation against this pinned file. A survived verdict verifies comparable passing original and mutated suites, including existing test identities. Judge whether the changed logic is relevant to the finding and could alter the public contract. The test author receives a separate brief with source and mutation only.',
+              finding: localFinding, revision: target.revision, experimentVerdict: state.survivor?.verdict,
+              mutation: target.mutation, publicApis: apis,
+              scope: 'The audit verified the finding and mutation against this pinned file. A survived verdict verifies comparable passing original and mutated suites, including existing test identities. Judge whether the logic change in the flagged area could alter the public contract.',
             },
+            evidenceSections: { finding: localFinding, execution: summarizeMutation(state.survivor), source: { source, contract } },
           });
           if (signal.aborted) break;
           if (state.survivor?.verdict !== 'survived') defer('Mutation did not pass the unchanged suite.');
-          else if (!witness.length || !heldOut.length) defer('Local independent contract witnesses are missing.');
           else if (state.investigator.decision === 'strengthen') run.save('challenge', 'local_investigator_delegated');
           else defer(state.investigator.reason);
           break;
@@ -124,13 +125,14 @@ export async function runLocalInvestigation({
         case 'challenge': {
           if (state.challengerAttempts.length >= maxAttempts) { defer('Local challenger attempts exhausted.'); break; }
           const attempt = { attempt: state.challengerAttempts.length + 1 } as typeof state.challengerAttempts[number];
+          const selectedRoute = workerRouteForAttempt(agents.worker, state.challengerAttempts.at(-1)?.worker);
           state.challengerAttempts.push(attempt);
           run.save('challenge', 'local_challenger_started', attempt.attempt);
           let patch: string | undefined;
           try {
             patch = await withScratch(repositoryPath, target.revision, async workspacePath => {
               const result = await runDateChallenger({ target, heldOut, challengerTestName, testFunction }, workspacePath, {
-                tirionHome: agents.tirionHome, executable: agents.executable, route: agents.worker, signal, finding: localFinding,
+                tirionHome: agents.tirionHome, executable: agents.executable, route: selectedRoute, signal, finding: localFinding,
               });
               attempt.worker = result.worker;
               return result.accepted ? capturePatch(workspacePath, target.testPaths) : undefined;

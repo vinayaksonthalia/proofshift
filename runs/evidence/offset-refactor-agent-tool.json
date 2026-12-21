@@ -1,0 +1,90 @@
+{
+  "notes": "Bounded tool and semantic refactor integration checks. The refactor integration check used an existing curated regression as a frozen test. The colon-offset mutation was already detected by the native tests, so this check does not establish a newly found test gap or a candidate Sonar gate.",
+  "development": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "sessionId": "sess_13c337080c1123c0",
+    "status": "completed",
+    "exitCode": 0,
+    "usage": {
+      "inputTokens": 3779,
+      "outputTokens": 1943
+    },
+    "outputSha256": "d24147a3cb84b65351eeef97876c460aa63518f3590ef5b61d38dce27b5cf24e"
+  },
+  "investigatorEvidenceTool": {
+    "role": "investigator",
+    "decision": "defer",
+    "reason": "insufficient_evidence",
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "durationMs": 1474,
+    "runId": "run_c56bf149-d6b2-4bc4-adc2-bb8b9a6c7626",
+    "traceId": "trace_27baeb94-6a9f-4a81-988f-419a89f5df57",
+    "sessionId": "session_d647f9c4-df39-41bd-a58c-851da4ed3d94",
+    "inputTokens": 2634,
+    "outputTokens": 78,
+    "recalledMemoryCount": 0,
+    "boundedFinalization": true,
+    "evidenceReads": [
+      "source"
+    ]
+  },
+  "offsetRefactor": {
+    "capturedAt": "2026-12-21T16:32:26.989Z",
+    "candidateId": "colon-positive-offset",
+    "revision": "e991f0cc06bd24da41227cd1859edcb8b92f2f42",
+    "finding": {
+      "key": "AaKXKrRLn2ozlmCDaIxp",
+      "rule": "typescript:S7767",
+      "message": "Use `Math.trunc` instead of `| 0`.",
+      "path": "src/parser.ts",
+      "status": "OPEN",
+      "line": 310,
+      "severity": "MAJOR"
+    },
+    "baselineAnalysisId": "6e4b2978-772e-4126-a7ee-6909873dd006",
+    "worker": {
+      "status": "succeeded",
+      "durationMs": 1567,
+      "omegaSessionId": "subagent_session_7af175e0-56a2-43c9-aac9-b3c38ec5c87f",
+      "exitCode": 0,
+      "sandbox": "omega-confined",
+      "sessionId": "sess_cc6c8013a8ec3301",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "inputTokens": 3182,
+      "outputTokens": 127,
+      "estimatedUsdMicros": 1140
+    },
+    "patch": "diff --git a/src/parser.ts b/src/parser.ts\nindex 98f79c8..8bb2faa 100644\n--- a/src/parser.ts\n+++ b/src/parser.ts\n@@ -307,7 +307,7 @@ const defaultParser = {\n   ZZ (str: string) {\n     const results = /^([+-][01]\\d):([0-5]\\d)/.exec(str) ?? ['', '', ''];\n     const value = +(results[1] + results[2]);\n-    return { value: (value / 100 | 0) * -60 - value % 100, length: results[0].length, token: 'Z' } satisfies ParseResult;\n+    return { value: (Math.trunc(value / 100)) * -60 - value % 100, length: results[0].length, token: 'Z' } satisfies ParseResult;\n   }\n } satisfies Record<ReservedParserToken, ParserFunction>;\n \n",
+    "patchSha256": "eb87bd9b567b0245368950710ba8cdca6fae2e8ef7ae9bf8f59cf7149537c806",
+    "verification": {
+      "passed": true,
+      "results": [
+        {
+          "name": "vitest",
+          "command": [
+            "npm",
+            "run",
+            "test",
+            "--"
+          ],
+          "status": "passed",
+          "exitCode": 0,
+          "elapsedMs": 1646,
+          "totalTests": 2515,
+          "failedTests": 0,
+          "skippedTests": 6
+        }
+      ],
+      "differential": {
+        "passed": true,
+        "tested": 2400,
+        "mismatches": 0
+      }
+    },
+    "mutationStatus": "blocked",
+    "mutationReason": "Mutant must survive unchanged tests"
+  }
+}

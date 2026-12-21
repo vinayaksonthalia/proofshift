@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, lstatSync, mkdtempSync, realpathSync, rmSync, statSync, readFileSync, writeFileSync } from "node:fs";
+import { checkOffsetExpression, offsetSpan } from "./offset-expression.ts";
 import { calendarProposal, type CalendarSpec } from "./calendar-proposal.ts";
 import { isAbsolute, join, relative, sep } from "node:path";
 
@@ -36,6 +37,7 @@ export type TirionRoute = {
   provider: "ollama" | "groq" | "openrouter";
   model: string;
   apiKey?: string;
+  fallback?: { provider: "openrouter"; model: string; apiKey?: string };
 };
 
 export interface TirionOptions {
@@ -77,6 +79,16 @@ export function assertFreeRoute(route: TirionRoute): void {
     throw new Error("API key required");
   }
 
+}
+
+export function workerRouteForAttempt(route: TirionRoute, previous?: TirionReceipt): TirionRoute {
+  if (route.fallback && previous &&
+      (previous.reason === "provider_unavailable" || previous.provider === route.fallback.provider && previous.model === route.fallback.model)) {
+    assertFreeRoute(route.fallback);
+    if (!route.fallback.model.endsWith(":free")) throw new Error("Fallback model must be explicitly free");
+    return route.fallback;
+  }
+  return route;
 }
 
 interface ValidationResult {
@@ -288,15 +300,11 @@ function replaceGeneratedOffset(root: string, spec: NonNullable<TirionOptions["o
   const lines = readFileSync(path, "utf8").split("\n");
   const original = lines[spec.line - 1];
   if (original === undefined) return false;
-  const code = original.trimStart();
-  const operand = spec.line === 303 ? "result.value" : "value";
-  const expression = operand + " / 100";
-  const match = "(" + expression + " | 0)";
-  const offset = code.indexOf(match);
-  if (offset < 0) return false;
-  const expected = code.slice(0, offset) + "Math.trunc(" + expression + ")" + code.slice(offset + match.length);
-  if (answer.trim() !== expected) return false;
-  lines[spec.line - 1] = original.slice(0, original.length - code.length) + expected;
+  const span = offsetSpan(original);
+  const text = answer.trim();
+  const expression = (/^```(?:js|javascript|ts|typescript)?\r?\n([^\r\n]+)\r?\n```$/.exec(text)?.[1] ?? text).trim();
+  if (!span || !checkOffsetExpression(expression, span.operand)?.passed) return false;
+  lines[spec.line - 1] = span.prefix + "(" + expression + ")" + span.suffix;
   writeFileSync(path, lines.join("\n"));
   return true;
 }
@@ -393,7 +401,7 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
     const proposal = options.patchPaths !== undefined || assertion || sourceLine;
     writeFileSync(instructionsFile,
       (assertion ? "Return only the JSON regression proposal. Do not call tools or edit files. " :
-       sourceLine ? "Return only the replacement source line. Do not use tools, fences or explanations. " :
+       sourceLine ? "Return only the requested source code. Do not use tools, fences or explanations. " :
        proposal ? "You are a coding worker. Return a valid git unified diff starting with diff --git only. No explanation. " :
         "You are a coding worker. Use apply_patch to edit only the files named in the task. ") +
       "Use the code context supplied in the task. Preserve other behavior and finish after the requested edit. " +
@@ -470,7 +478,9 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
     if (finished.status === "timed_out" || result.exitCode === 143) {
       return { ...base, status: "timed_out", reason: "timed_out" };
     }
-    return { ...base, reason: result.exitCode === 75 ? "provider_unavailable" : "worker_failed" };
+    const exitClassification = metadata && JSON.parse(result.stdout).exit_classification;
+    const unavailable = result.exitCode === 75 || ["rate_limit", "rate_limited", "provider_unavailable"].includes(exitClassification);
+    return { ...base, reason: unavailable ? "provider_unavailable" : "worker_failed" };
   } catch {
     return { status: options.signal?.aborted ? "cancelled" : "failed", durationMs: elapsed(), reason: "worker_error" };
   } finally {
