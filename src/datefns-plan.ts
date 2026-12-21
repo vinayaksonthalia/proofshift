@@ -17,6 +17,18 @@ const extendedHelpers = [
   'eachWeekOfInterval', 'formatISO', 'formatISO9075', 'formatRFC3339', 'formatRelative',
 ] as const;
 const extendedComplexityThreshold = 5;
+const calendarHelpers = [
+  'addMonths', 'differenceInBusinessDays', 'eachMonthOfInterval', 'eachQuarterOfInterval',
+  'eachYearOfInterval', 'getOverlappingDaysInIntervals', 'intervalToDuration', 'set',
+] as const;
+export const tokenFiles = [
+  { helper: 'parse', source: 'parse/_lib/utils.ts' },
+  { helper: 'parse', source: 'parse/_lib/parsers/DateParser.ts' },
+  { helper: 'parse', source: 'parse/_lib/parsers/DayOfYearParser.ts' },
+  { helper: 'parse', source: 'parse/_lib/parsers/Hour1to12Parser.ts' },
+  { helper: 'format', source: '_lib/format/formatters/index.ts' },
+  { helper: 'format', source: '_lib/format/lightFormatters/index.ts' },
+] as const;
 const findingRules = [
   'sonarjs/cognitive-complexity', 'sonarjs/regex-complexity', 'sonarjs/super-linear-regex',
 ];
@@ -28,9 +40,9 @@ const replacements: Record<string, string> = {
 
 type Ast = { type: string; range: [number, number]; operator?: string; left?: Ast; right?: Ast; [key: string]: unknown };
 type Anchor = { before: string; after: string; line: number };
-export type DateFnsPack = 'base' | 'extended' | 'variants' | 'month-days';
+export type DateFnsPack = 'base' | 'extended' | 'variants' | 'month-days' | 'calendar' | 'tokens';
 
-function operators(ast: unknown, includeTightenedLoops: boolean, variants: boolean): Ast[] {
+function operators(ast: unknown, includeTightenedLoops: boolean, variants: boolean, calendar = false): Ast[] {
   const hits: Ast[] = [];
   function walk(value: unknown, parent?: Ast) {
     if (typeof value !== 'object' || value === null) return;
@@ -40,6 +52,7 @@ function operators(ast: unknown, includeTightenedLoops: boolean, variants: boole
     }
     const node = value as Ast;
     if (variants && node.type === 'CallExpression') hits.push(node);
+    if (calendar && node.type === 'IfStatement') hits.push(node);
     if ((node.type === 'BinaryExpression' || node.type === 'LogicalExpression') &&
         node.operator && Object.hasOwn(replacements, node.operator) &&
         (!['WhileStatement', 'ForStatement', 'DoWhileStatement'].includes(parent?.type ?? '') ||
@@ -50,6 +63,65 @@ function operators(ast: unknown, includeTightenedLoops: boolean, variants: boole
   }
   walk(ast);
   return hits;
+}
+
+function findingRanges(ast: unknown, source: string, lines: number[]): { range: [number, number]; line: number }[] {
+  const functions: [number, number][] = [];
+  function walk(value: unknown) {
+    if (Array.isArray(value)) { value.forEach(walk); return; }
+    if (!value || typeof value !== 'object') return;
+    const node = value as Ast;
+    if (node.range && ['FunctionExpression', 'FunctionDeclaration', 'ArrowFunctionExpression', 'MethodDefinition'].includes(node.type)) {
+      functions.push(node.range);
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (key !== 'parent' && key !== 'range' && key !== 'loc') walk(child);
+    }
+  }
+  walk(ast);
+  const offsets = [0];
+  for (let i = 0; i < source.length; i++) if (source[i] === '\n') offsets.push(i + 1);
+  return lines.flatMap(line => {
+    const start = offsets[line - 1], end = offsets[line] ?? source.length;
+    const range = functions.filter(range => range[0] < end && range[1] > start)
+      .sort((a, b) => (a[1] - a[0]) - (b[1] - b[0]))[0];
+    return range ? [{ range, line }] : [];
+  });
+}
+
+function calendarAnchors(source: string, node: Ast): Anchor[] {
+  if (node.type === 'IfStatement') {
+    const condition = node.test as Ast;
+    const [start, end] = condition.range;
+    const before = source.slice(start, end);
+    // Falsy component setters can silently discard zero, and duration fields
+    // may be omitted when nonpositive values should be preserved.
+    if (/^(years|months|days|hours|minutes|seconds)$/.test(before)) {
+      const statement = source.slice(...node.range);
+      if (source.indexOf(statement) === source.lastIndexOf(statement)) return [{
+        before: statement, after: statement.replace('if (' + before + ')', 'if (' + before + ' > 0)'),
+        line: source.slice(0, node.range[0]).split('\n').length,
+      }];
+    }
+    if (source.indexOf(before) !== start || source.lastIndexOf(before) !== start) return [];
+    const after = before.match(/^values\.\w+ != null$/) ? before.replace(' != null', '') : undefined;
+    return after ? [{ before, after, line: source.slice(0, start).split('\n').length }] : [];
+  }
+  const before = source.slice(...node.range);
+  // A changed step or direction can create a runaway iteration. Keep the
+  // interval loops' progression and differenceInBusinessDays movingDate intact.
+  if (/\bstep\b|diff\s*[<\/>]|weeks?\s*\*\s*7/.test(before)) return [];
+  const primary = uniqueAnchor(source, node);
+  const variants = semanticAnchors(source, node);
+  if (node.type === 'CallExpression' &&
+      /^(?:_date|endOfDesiredMonth)\.set(?:FullYear|Month|Date|Hours|Minutes|Seconds|Milliseconds)\(/.test(before) &&
+      source.indexOf(before) === source.lastIndexOf(before)) {
+    variants.push({
+      before, after: before.replace(/\.set(\w+)\(/, '.setUTC$1('),
+      line: source.slice(0, node.range[0]).split('\n').length,
+    });
+  }
+  return primary ? [primary, ...variants] : variants;
 }
 
 function uniqueAnchor(source: string, node: Ast): Anchor | undefined {
@@ -165,11 +237,18 @@ export function planDateFns(repositoryPath: string, tools: string, pnpm: string,
   const linter = new Linter();
   const selected: LocalInvestigationItem[] = [];
   const variants = pack === 'variants';
+  const calendar = pack === 'calendar';
+  const tokens = pack === 'tokens';
   const scope = pack === 'month-days' ? ['parseISO'] : variants ? [...helpers, ...extendedHelpers] :
-    pack === 'extended' ? extendedHelpers : helpers;
-  for (const helper of scope) {
-    const extended = (extendedHelpers as readonly string[]).includes(helper);
-    const path = `pkgs/core/src/${helper}/index.ts`;
+    pack === 'extended' ? extendedHelpers : calendar ? calendarHelpers : helpers;
+  const files = tokens ? tokenFiles : scope.map(helper => ({ helper, source: helper + '/index.ts' }));
+  for (const { helper, source: sourcePath } of files) {
+    const threshold = (calendar || tokens) ?
+      (['addMonths/index.ts', 'getOverlappingDaysInIntervals/index.ts', 'parse/_lib/parsers/DateParser.ts',
+        'parse/_lib/parsers/DayOfYearParser.ts', 'parse/_lib/parsers/Hour1to12Parser.ts',
+        '_lib/format/lightFormatters/index.ts'].includes(sourcePath) ? 3 : extendedComplexityThreshold) :
+      (extendedHelpers as readonly string[]).includes(helper) ? extendedComplexityThreshold : undefined;
+    const path = `pkgs/core/src/${sourcePath}`;
     const testPath = `pkgs/core/src/${helper}/test.ts`;
     const source = runGit(repositoryPath, ['show', dateFnsRevision + ':' + path]);
     const content = source;
@@ -178,18 +257,29 @@ export function planDateFns(repositoryPath: string, tools: string, pnpm: string,
       files: ['**/*.ts'], languageOptions: { parser, ecmaVersion: 2022, sourceType: 'module' },
       plugins: { sonarjs }, rules: {
         ...Object.fromEntries(findingRules.map(rule => [rule, 'error'])),
-        'sonarjs/cognitive-complexity': extended ? ['error', extendedComplexityThreshold] : 'error',
+        'sonarjs/cognitive-complexity': threshold === undefined ? 'error' : ['error', threshold],
       },
     }], { filename: path });
     const finding = messages.find((message: { ruleId: string }) => message.ruleId === 'sonarjs/cognitive-complexity') ??
       messages.find((message: { ruleId: string }) => findingRules.includes(message.ruleId));
     if (!finding) throw new Error('Expected date-fns SonarJS finding absent');
+    const ast = parser.parse(content, { range: true });
+    const ranges = tokens ? findingRanges(ast, content,
+      messages.filter((message: { ruleId: string }) => message.ruleId === 'sonarjs/cognitive-complexity')
+        .map((message: { line: number }) => message.line)) : [];
     const anchors = pack === 'month-days' ? monthDayAnchors(content) :
-      operators(parser.parse(content, { range: true }), extended, variants)
-      .flatMap(node => variants ? semanticAnchors(content, node) : [uniqueAnchor(content, node)])
+      operators(ast, threshold !== undefined, variants || calendar || tokens, calendar)
+      .filter(node => !tokens || ranges.some(({ range: [start, end] }) => node.range[0] >= start && node.range[1] <= end))
+      .flatMap(node => calendar ? calendarAnchors(content, node) : tokens ?
+        [uniqueAnchor(content, node), ...semanticAnchors(content, node)] :
+        variants ? semanticAnchors(content, node) : [uniqueAnchor(content, node)])
       .filter((anchor): anchor is Anchor => anchor !== undefined);
     for (const anchor of anchors) {
-      const candidateId = helper.toLowerCase() + '-' + anchor.line + '-' + digest(anchor.before + '\0' + anchor.after).slice(0, 10);
+      const offset = content.indexOf(anchor.before);
+      const matchingLine = tokens ? ranges.find(({ range: [start, end] }) =>
+        offset >= start && offset + anchor.before.length <= end)?.line : undefined;
+      const candidateId = helper.toLowerCase() + '-' + anchor.line + '-' +
+        digest((tokens ? path + '\0' : '') + anchor.before + '\0' + anchor.after).slice(0, 10);
       const target = {
         id: 'date-fns', repository: dateFnsOrigin, revision: dateFnsRevision,
         install: [pnpm, 'install', '--frozen-lockfile', '--ignore-scripts', '--offline'],
@@ -201,8 +291,8 @@ export function planDateFns(repositoryPath: string, tools: string, pnpm: string,
       selected.push({
         candidate: { targetId: target.id, revision: target.revision, candidateId },
         target, localFinding: {
-          engine: 'SonarJS ESLint', version, ruleId: finding.ruleId, path, line: finding.line,
-          ...(extended ? { complexityThreshold: extendedComplexityThreshold } : {}),
+          engine: 'SonarJS ESLint', version, ruleId: finding.ruleId, path, line: matchingLine ?? finding.line,
+          ...(threshold === undefined ? {} : { complexityThreshold: threshold }),
         },
         ...contract(helper, anchor.before, anchor.after), testFunction: 'it',
         oracle: { publicHelper: helper, scope: 'Pinned helper and its private implementation' },

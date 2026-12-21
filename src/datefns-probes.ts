@@ -5,6 +5,7 @@ import type { LocalInvestigationItem } from './local-investigation.ts';
 import { verificationEnv } from './verification-runtime.ts';
 import { vitestReporterSource } from './vitest-reporter.ts';
 import { atomicWrite, digest, withScratch } from './workflow-store.ts';
+import { calendarContractAssertions, tokenContractAssertions } from './datefns-followup-probes.ts';
 
 const hour = 3600;
 const day = 86400;
@@ -421,7 +422,7 @@ function assertMatcherFailure(test: AssertionResult) {
   return test.status === 'failed' && test.failureDetails?.length === 1 && !!test.failureDetails[0].matcherResult;
 }
 function helperName(item: LocalInvestigationItem) {
-  return item.target.mutation.path.split('/').at(-2) ?? '';
+  return item.target.testPaths[0].split('/').at(-2) ?? '';
 }
 function prepareTests(base: string, assertions: string[]) {
   return base + '\n' + assertions.map((assertion, index) =>
@@ -432,12 +433,17 @@ export function dateFnsCaseKey(assertion: string): string {
   const expression = assertion.split(').toBe')[0];
   const dateInputs = [...expression.matchAll(/new (?:TZDate|UTCDate|Date)\(([^,)]+)(?:,[^)]+)?\)/g)]
     .map(match => match[0]).toSorted();
+  const parsed = expression.match(/\bparse\((["'])(.*?)\1,\s*(["'])(.*?)\3,/);
+  if (parsed) {
+    const [, , text, , pattern] = parsed;
+    return JSON.stringify([text, pattern, ...(pattern === 'yy' ? dateInputs : [])]);
+  }
   return dateInputs.length ? JSON.stringify(dateInputs) : expression;
 }
 
 export async function discoverDateFnsWitnesses(
   items: readonly LocalInvestigationItem[], repositoryPath: string, signal: AbortSignal, directory?: string,
-  { variants = false, monthDays = false, readOnly = false } = {},
+  { variants = false, monthDays = false, calendar = false, tokens = false, readOnly = false } = {},
 ): Promise<LocalInvestigationItem[]> {
   const pending = items.filter(item => !item.witness.length || !item.heldOut.length);
   if (!pending.length) return [...items];
@@ -445,9 +451,12 @@ export async function discoverDateFnsWitnesses(
   if (pending.some(item => item.target.revision !== target.revision || item.target.id !== 'date-fns')) {
     throw new Error('Mixed date-fns probe targets');
   }
-  const corpus = Object.fromEntries([...new Set(pending.map(helperName))].map(helper => [
-    helper, monthDays ? monthDayAssertions() :
-      [...new Set([...assertionsFor(helper), ...(variants ? variantAssertions(helper) : [])])],
+  const groupName = (item: LocalInvestigationItem) => tokens ? item.target.mutation.path : helperName(item);
+  const groups = new Map(pending.map(item => [groupName(item), helperName(item)]));
+  const corpus = Object.fromEntries([...groups].map(([group, helper]) => [
+    group, calendar ? calendarContractAssertions(helper) :
+      tokens ? tokenContractAssertions(helper) : monthDays ? monthDayAssertions() :
+        [...new Set([...assertionsFor(helper), ...(variants ? variantAssertions(helper) : [])])],
   ]));
   const identity = digest(JSON.stringify({ corpus, targets: pending.map(item => item.target), node: process.version, icu: process.versions.icu }));
   const file = 'datefns-probes.json';
@@ -462,7 +471,7 @@ export async function discoverDateFnsWitnesses(
       if (receipt.identity !== identity || Object.entries(receipt.results).some(([id, result]) => {
         const item = pending.find(candidate => candidate.candidate.candidateId === id);
         return !item || !['no-corpus','no-distinct-witness','native-killed','native-error','witnesses'].includes(result.status) ||
-          [...result.witness ?? [], ...result.heldOut ?? []].some(assertion => !corpus[helperName(item)].includes(assertion));
+          [...result.witness ?? [], ...result.heldOut ?? []].some(assertion => !corpus[groupName(item)].includes(assertion));
       })) throw new Error('Date-fns probe identity mismatch');
     }
   }
@@ -479,8 +488,8 @@ export async function discoverDateFnsWitnesses(
       if (signal.aborted) return;
       const native = runVitest(cwd);
       if (!native || native.exitCode !== 0 || native.failed !== 0 || native.total === 0) throw new Error('Pristine date-fns unit suite did not pass');
-      for (const [helper, assertions] of Object.entries(corpus)) {
-        const candidates = pending.filter(item => helperName(item) === helper && !receipt.results[item.candidate.candidateId]);
+      for (const [group, assertions] of Object.entries(corpus)) {
+        const candidates = pending.filter(item => groupName(item) === group && !receipt.results[item.candidate.candidateId]);
         if (!candidates.length) continue;
         if (signal.aborted) return;
         if (assertions.length < 2) {

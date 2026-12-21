@@ -4,6 +4,14 @@ const results = {
   parseISO: ['epoch', 'iso', 'invalid-date'],
   parseJSON: ['epoch', 'iso', 'invalid-date'],
   addBusinessDays: ['epoch', 'iso', 'invalid-date'],
+  addMonths: ['epoch', 'iso', 'invalid-date'],
+  set: ['epoch', 'iso', 'invalid-date'],
+  differenceInBusinessDays: ['value'],
+  getOverlappingDaysInIntervals: ['value'],
+  eachMonthOfInterval: ['epochs'],
+  eachQuarterOfInterval: ['epochs'],
+  eachYearOfInterval: ['epochs'],
+  intervalToDuration: ['years', 'months', 'days', 'hours', 'minutes', 'seconds'],
   formatDistance: ['value'],
   formatDistanceStrict: ['value'],
   formatRelative: ['value'],
@@ -49,6 +57,11 @@ function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec) {
   const signatures: Partial<Record<CalendarApi, string[]>> = {
     parse: ['text', 'text', 'date'], parseISO: ['text'], parseJSON: ['text'],
     addBusinessDays: ['date', 'days'], format: ['date', 'text'],
+    addMonths: ['date', 'days'], set: ['date', 'components'],
+    differenceInBusinessDays: ['date', 'date'],
+    getOverlappingDaysInIntervals: ['interval', 'interval'],
+    eachMonthOfInterval: ['interval'], eachQuarterOfInterval: ['interval'], eachYearOfInterval: ['interval'],
+    intervalToDuration: ['interval'],
     formatDistance: ['date', 'date'], formatDistanceStrict: ['date', 'date'], intlFormatDistance: ['date', 'date'],
     formatRelative: ['date', 'date'], differenceInMonths: ['date', 'date'],
   };
@@ -63,6 +76,20 @@ function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec) {
       if (!date) return;
       rendered.push(date.expression);
       heldOutMarkers.push(String(date.time));
+    } else if (kind === 'interval') {
+      if (!arg || typeof arg !== 'object' || Array.isArray(arg) || Object.keys(arg).length !== 2 ||
+          !Object.hasOwn(arg, 'start') || !Object.hasOwn(arg, 'end')) return;
+      const { start, end } = arg as Record<string, unknown>;
+      const first = dateFnsInstant(start, support), last = dateFnsInstant(end, support);
+      if (!first || !last) return;
+      rendered.push(`{ start: ${first.expression}, end: ${last.expression} }`);
+      heldOutMarkers.push(String(first.time), String(last.time));
+    } else if (kind === 'components') {
+      if (!arg || typeof arg !== 'object' || Array.isArray(arg) ||
+          !Object.keys(arg).length || !Object.entries(arg).every(([key, value]) =>
+            ['year','month','date','hours','minutes','seconds','milliseconds'].includes(key) &&
+            typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= 10_000)) return;
+      rendered.push(JSON.stringify(arg));
     } else if (kind === 'text' && typeof arg === 'string' && arg) {
       rendered.push(JSON.stringify(arg));
       if (index === 0) heldOutMarkers.push(arg);
@@ -85,6 +112,10 @@ function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec) {
 }
 
 function expectCalendar(call: string, result: string, expected: unknown) {
+  if (result === 'epochs') return `expect(${call}.map(Number).join(',')).toBe(${JSON.stringify(expected)});`;
+  if (['years', 'months', 'days', 'hours', 'minutes', 'seconds'].includes(result)) {
+    return `expect(${call}.${result} ?? 0).toBe(${JSON.stringify(expected)});`;
+  }
   const actual = {
     value: call, epoch: call + '.getTime()', iso: call + '.toISOString()',
     'invalid-date': `Number.isNaN(${call}.getTime())`, day: call + '.D',
@@ -108,7 +139,9 @@ export function calendarProposal(answer: unknown, spec: CalendarSpec): { stateme
       !Object.hasOwn(results, api) || typeof result !== 'string' ||
       !(results[api as CalendarApi] as readonly string[]).includes(result) ||
       !Array.isArray(args) || !args.every(value => literal(value))) return;
-  const expectedType = result === 'epoch' || result === 'day' || api === 'differenceInMonths' ? 'number' :
+  const expectedType = result === 'epoch' || result === 'day' ||
+    ['years','months','days','hours','minutes','seconds'].includes(result) ||
+    ['differenceInMonths','differenceInBusinessDays','getOverlappingDaysInIntervals'].includes(api) ? 'number' :
     result === 'invalid-date' || api === 'isValid' ? 'boolean' : 'string';
   if (typeof expected !== expectedType || !literal(expected) || (result === 'invalid-date' && expected !== true)) return;
 

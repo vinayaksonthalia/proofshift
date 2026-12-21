@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { LocalVerification } from './local-investigation.ts';
@@ -21,12 +21,47 @@ type ZoneResult = {
 };
 type MatrixReceipt = { identity: string; results: ZoneResult[] };
 type Focus = { patch: string; testName: string; testPaths: string[] };
+const browserProject = 'browser';
+const browserSentinelPath = 'src/falsegreen-browser-environment/test.ts';
+const browserSentinelTitle = 'falsegreen verifies browser timezone';
+export const dateFnsBrowserZones = [
+  'UTC', 'America/Los_Angeles', 'America/St_Johns', 'America/Santiago',
+  'Europe/Berlin', 'Africa/Casablanca', 'Africa/Monrovia', 'Asia/Kathmandu',
+  'Asia/Tehran', 'Australia/Lord_Howe', 'Pacific/Chatham', 'Pacific/Apia',
+] as const;
 
-function focusedArguments(focus?: Focus): string[] {
+function installBrowserEnvironment(cwd: string) {
+  const core = join(cwd, 'pkgs/core');
+  const config = join(core, 'vitest.config.ts');
+  const source = readFileSync(config, 'utf8');
+  const anchor = 'provider: playwright(),';
+  if (!source.includes(anchor) || source.indexOf(anchor) !== source.lastIndexOf(anchor) || !source.includes('browser: "chromium"')) {
+    throw new Error('Pinned browser project config mismatch');
+  }
+  writeFileSync(config, source.replace(anchor, 'provider: playwright({ contextOptions: { timezoneId: process.env.VITE_FALSEGREEN_BROWSER_ZONE } }),'));
+  const sentinel = join(core, browserSentinelPath);
+  if (lstatSync(sentinel, { throwIfNoEntry: false })) throw new Error('Browser environment sentinel already exists');
+  mkdirSync(dirname(sentinel), { recursive: true });
+  writeFileSync(sentinel, `
+import { expect, it } from "vitest";
+it(${JSON.stringify(browserSentinelTitle)}, () => {
+  const zone = import.meta.env.VITE_FALSEGREEN_BROWSER_ZONE;
+  expect(typeof window).toBe("object");
+  expect(typeof document).toBe("object");
+  expect(typeof zone).toBe("string");
+  expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(
+    new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone,
+  );
+});
+`);
+}
+
+function focusedArguments(focus?: Focus, browser = false): string[] {
   if (!focus) return [];
   const title = focus.testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = '(?:^| )' + (browser ? '(?:' + title + '|' + browserSentinelTitle + ')' : title) + '$';
   return [...focus.testPaths.map(path => path.replace(/^pkgs\/core\//, '')),
-    '--testNamePattern=(?:^| )' + title + '$'];
+    ...(browser ? [browserSentinelPath] : []), '--testNamePattern=' + pattern];
 }
 
 function loadMatrix(directory: string, file: string, identity: string, zones: readonly string[]): MatrixReceipt {
@@ -53,7 +88,7 @@ function install(cwd: string, target: MutationTarget) {
   if (result.status !== 0 || result.error) throw new Error('Offline date-fns dependency installation failed');
 }
 
-async function runZone(cwd: string, zone: string, index: number, signal: AbortSignal, focus?: Focus): Promise<ZoneResult> {
+async function runZone(cwd: string, zone: string, index: number, signal: AbortSignal, focus?: Focus, browser = false): Promise<ZoneResult> {
   const report = join(dirname(cwd), 'report-' + index + '.json');
   const reporter = join(dirname(cwd), 'reporter-' + index + '.mjs');
   writeFileSync(reporter, vitestReporterSource(report), { mode: 0o600 });
@@ -64,16 +99,18 @@ async function runZone(cwd: string, zone: string, index: number, signal: AbortSi
   };
   try {
     if (signal.aborted) return result;
-    const child = spawn(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--project', 'main',
-      '--reporter=' + reporter, ...focusedArguments(focus)], {
-      cwd: join(cwd, 'pkgs/core'), env: { ...verificationEnv, TZ: zone, VITEST_MAX_WORKERS: '1' },
+    const child = spawn(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--project', browser ? browserProject : 'main',
+      '--reporter=' + reporter, ...focusedArguments(focus, browser)], {
+      cwd: join(cwd, 'pkgs/core'), env: { ...verificationEnv, TZ: zone, VITEST_MAX_WORKERS: '1',
+        ...(browser ? { VITE_FALSEGREEN_BROWSER_ZONE: zone, PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' } : {}),
+      },
       stdio: 'ignore', detached: true,
     });
     const stop = () => {
       if (!child.pid) return;
       try { process.kill(-child.pid, 'SIGKILL'); } catch { /* exited */ }
     };
-    const timeout = setTimeout(stop, 90_000);
+    const timeout = setTimeout(stop, browser ? 300_000 : 90_000);
     signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) stop();
     try {
@@ -99,11 +136,15 @@ async function runZone(cwd: string, zone: string, index: number, signal: AbortSi
       suite.assertionResults.map((test: any) => ({ file: suite.name, ...test })));
     if (assertions.length !== result.totalTests ||
         assertions.some((test: any) => !['passed', 'failed', 'skipped'].includes(test.status))) return result;
+    if (browser) {
+      const sentinels = assertions.filter((test: any) => test.file === browserSentinelPath && test.title === browserSentinelTitle);
+      if (sentinels.length !== 1 || sentinels[0].status !== 'passed') return result;
+    }
     if (focus) {
       const named = assertions.filter((test: any) =>
         test.title === focus.testName && focus.testPaths.includes('pkgs/core/' + test.file));
       if (named.length !== 1 || named[0].status === 'skipped' ||
-          assertions.filter((test: any) => test.status !== 'skipped').length !== 1) return result;
+          assertions.filter((test: any) => test.status !== 'skipped').length !== (browser ? 2 : 1)) return result;
     }
     result.testsSha256 = digest(JSON.stringify(assertions.map((test: any) =>
       JSON.stringify([test.file, test.fullName, test.status === 'skipped'])).sort((a: string, b: string) => a.localeCompare(b))));
@@ -121,11 +162,12 @@ async function runZone(cwd: string, zone: string, index: number, signal: AbortSi
   }
 }
 
-function suite(result: ZoneResult, focus?: Focus): SuiteResult {
+function suite(result: ZoneResult, focus?: Focus, browser = false): SuiteResult {
   return {
     ...result,
-    name: 'timezone-' + result.zone,
-    command: ['TZ=' + result.zone, 'vitest', 'run', '--project', 'main', ...focusedArguments(focus)],
+    name: (browser ? 'chromium-timezone-' : 'timezone-') + result.zone,
+    command: ['TZ=' + result.zone, ...(browser ? ['VITE_FALSEGREEN_BROWSER_ZONE=' + result.zone] : []),
+      'vitest', 'run', '--project', browser ? browserProject : 'main', ...focusedArguments(focus, browser)],
   };
 }
 
@@ -136,16 +178,18 @@ async function matrix(options: {
   directory: string;
   baseline?: MatrixReceipt;
   focus?: Focus;
+  browser?: boolean;
   signal: AbortSignal;
 }): Promise<MatrixReceipt> {
-  const { repositoryPath, target, zones, directory, baseline, focus, signal } = options;
+  const { repositoryPath, target, zones, directory, baseline, focus, browser = false, signal } = options;
   const identity = digest(JSON.stringify({
     revision: target.revision, zones, node: process.version,
     mutation: baseline ? target.mutation : null, baselineId: baseline?.identity,
-    focus,
+    focus, browser: browser ? { project: browserProject, platform: process.platform, arch: process.arch, contract: 1 } : undefined,
   }));
-  const file = focus ? 'datefns-' + (baseline ? 'challenged-' : 'pristine-') + identity + '.json' :
-    baseline ? 'datefns-matrix.json' : 'datefns-baseline.json';
+  const prefix = browser ? 'datefns-chromium-' : 'datefns-';
+  const file = focus ? prefix + (baseline ? 'challenged-' : 'pristine-') + identity + '.json' :
+    prefix + (baseline ? 'matrix.json' : 'baseline.json');
   const expectedStatus = focus && baseline ? 'assertion-failure' : 'passed';
   const receipt = loadMatrix(directory, file, identity, zones);
   if (receipt.results.length === zones.length || receipt.results.some(result => result.status !== expectedStatus) || signal.aborted) {
@@ -155,6 +199,7 @@ async function matrix(options: {
   const pending = zones.filter(zone => !completed.has(zone));
   await withScratch(repositoryPath, target.revision, async cwd => {
     install(cwd, target);
+    if (browser) installBrowserEnvironment(cwd);
     if (focus) runGit(cwd, ['apply', '--recount', '-'], focus.patch);
     if (baseline) {
       const { path, sourceSha256, before, after, line } = target.mutation;
@@ -168,10 +213,10 @@ async function matrix(options: {
     const baselineByZone = new Map(baseline?.results.map(result => [result.zone, result]));
     let next = 0;
     let stopped = false;
-    const workers = Array.from({ length: Math.min(6, availableParallelism(), pending.length) }, async () => {
+    const workers = Array.from({ length: Math.min(browser ? 1 : 6, availableParallelism(), pending.length) }, async () => {
       while (!signal.aborted && !stopped && next < pending.length) {
         const zone = pending[next++];
-        const result = await runZone(cwd, zone, zones.indexOf(zone), signal, focus);
+        const result = await runZone(cwd, zone, zones.indexOf(zone), signal, focus, browser);
         if (signal.aborted) return;
         const original = baselineByZone.get(zone);
         if (baseline && (!original || result.testsSha256 !== original.testsSha256)) result.status = 'error';
@@ -185,8 +230,22 @@ async function matrix(options: {
   return receipt;
 }
 
-export function dateFnsVerification(zones: readonly string[]): LocalVerification {
+function complete(receipt: MatrixReceipt, zones: readonly string[], status: SuiteResult['status']) {
+  return receipt.results.length === zones.length && receipt.results.every(result => result.status === status);
+}
+
+export async function dateFnsBrowserPreflight(request: { repositoryPath: string; target: MutationTarget },
+  directory: string, signal: AbortSignal) {
+  const receipt = await matrix({ ...request, zones: dateFnsBrowserZones, directory, signal, browser: true });
+  return { passed: complete(receipt, dateFnsBrowserZones, 'passed'), results: receipt.results.map(result => suite(result, undefined, true)) };
+}
+
+export function dateFnsVerification(zones: readonly string[], browserZones: readonly string[] = []): LocalVerification {
   if (!zones.length || new Set(zones).size !== zones.length) throw new Error('Invalid date-fns timezone matrix');
+  if (new Set(browserZones).size !== browserZones.length ||
+      browserZones.some(zone => !(dateFnsBrowserZones as readonly string[]).includes(zone))) {
+    throw new Error('Invalid date-fns browser timezone selection');
+  }
   return async (request, context) => {
     if (context.phase !== 'survivor') {
       const evidence = await verifyMutation(request);
@@ -206,6 +265,19 @@ export function dateFnsVerification(zones: readonly string[]): LocalVerification
         ];
         if (challenged.results.length !== zones.length || challenged.results.some(result => result.status !== 'assertion-failure')) {
           return { ...evidence, verdict: 'blocked', reason: 'Proposed test did not expose the timezone-sensitive mutation in every official timezone' };
+        }
+      }
+      if (browserZones.length) {
+        const browserRequest = { ...request, zones: browserZones, directory: context.runDir, focus, signal: context.signal, browser: true };
+        const original = await matrix(browserRequest);
+        evidence.phaseResults.restored!.push(...original.results.map(result => suite(result, focus, true)));
+        if (!complete(original, browserZones, 'passed')) {
+          return { ...evidence, verdict: 'blocked', reason: 'Proposed test did not pass on pristine code in every Chromium timezone' };
+        }
+        const challenged = await matrix({ ...browserRequest, baseline: original });
+        evidence.phaseResults.challenged!.push(...challenged.results.map(result => suite(result, focus, true)));
+        if (!complete(challenged, browserZones, 'assertion-failure')) {
+          return { ...evidence, verdict: 'blocked', reason: 'Proposed test did not independently expose the mutation in every Chromium timezone' };
         }
       }
       return evidence;
@@ -238,6 +310,19 @@ export function dateFnsVerification(zones: readonly string[]): LocalVerification
     evidence.phaseResults.mutant = [...(evidence.phaseResults.mutant ?? []), ...mutated.results.map(result => suite(result))];
     if (mutated.results.length !== zones.length || mutated.results.some(result => result.status !== 'passed')) {
       return { ...evidence, verdict: 'blocked', reason: 'Mutation failed or did not complete the official timezone matrix' };
+    }
+    if (browserZones.length) {
+      const browserRequest = { ...request, zones: browserZones, signal: context.signal, browser: true };
+      const original = await matrix({ ...browserRequest, directory: dirname(context.runDir) });
+      evidence.phaseResults.baseline!.push(...original.results.map(result => suite(result, undefined, true)));
+      if (!complete(original, browserZones, 'passed')) {
+        return { ...evidence, verdict: 'blocked', reason: 'Chromium native baseline incomplete or failed' };
+      }
+      const mutant = await matrix({ ...browserRequest, directory: context.runDir, baseline: original });
+      evidence.phaseResults.mutant!.push(...mutant.results.map(result => suite(result, undefined, true)));
+      if (!complete(mutant, browserZones, 'passed')) {
+        return { ...evidence, verdict: 'blocked', reason: 'Mutation failed or did not complete the Chromium timezone matrix' };
+      }
     }
     return evidence;
   };
