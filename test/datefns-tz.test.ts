@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { dateFnsTzFiles, tzContractAssertions } from '../src/datefns-tz.ts';
+import { selectTzMatrixZones } from '../src/datefns-tz-audit.ts';
 
 test('datefns-tz adapter targets real @date-fns/tz modules with syntactically valid independent assertions', () => {
   assert.deepEqual(
@@ -50,4 +52,22 @@ test('dateMini contract assertions cover DST gaps, overlaps, multi-arg construct
   for (const statement of assertions) {
     assert.doesNotThrow(() => new Function(statement), statement);
   }
+});
+
+test('selectTzMatrixZones returns distinct configured Node TZ labels for default, quarterly, and full modes', t => {
+  const repo = '/tmp/proofshift-datefns.Cxc7f5/checkout';
+  if (!existsSync(repo)) {
+    t.skip('Pinned local date-fns checkout not present');
+    return;
+  }
+  const def = selectTzMatrixZones(repo, 'default');
+  const qtr = selectTzMatrixZones(repo, 'quarterly');
+  const full = selectTzMatrixZones(repo, 'full');
+  assert.equal(def.length, 11);
+  assert.equal(new Set(def).size, def.length);
+  assert.equal(qtr.length, 66);
+  assert.equal(new Set(qtr).size, qtr.length);
+  assert.equal(full.length, 378);
+  assert.equal(new Set(full).size, full.length);
+  for (const zone of qtr) assert.match(zone, /^[a-zA-Z0-9_+:/-]+$/);
 });

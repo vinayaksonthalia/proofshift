@@ -5,10 +5,14 @@ import { parseArgs } from 'node:util';
 import { runCampaign } from './campaign.ts';
 import { configureTirionHome, route } from './cli-config.ts';
 import { loadExhaustionLedger } from './datefns-audit.ts';
+import { dateFnsBrowserZones } from './datefns-matrix.ts';
+import { dateFnsOffsetProfiles } from './datefns-offset-profiles.ts';
+import { dateFnsZones } from './datefns-plan.ts';
 import { dateFnsTzFiles, planDateFnsTz, tzContractAssertions, type DateFnsTzTarget } from './datefns-tz.ts';
 import { runDateFnsProcess } from './datefns-process.ts';
 import { runLocalInvestigation, type LocalVerification } from './local-investigation.ts';
 import { verifyMutation } from './mutation.ts';
+import { renderCampaignReport } from './report.ts';
 import { verificationEnv } from './verification-runtime.ts';
 import { atomicWrite, digest, withScratch } from './workflow-store.ts';
 
@@ -224,6 +228,18 @@ function validateAllowedDir(inputPath: string, label: string): string {
   return realCandidate;
 }
 
+export function selectTzMatrixZones(
+  repositoryPath: string,
+  mode: 'default' | 'quarterly' | 'full',
+): string[] {
+  if (mode === 'default') return [...defaultTzMatrixZones];
+  const official = dateFnsZones(repositoryPath);
+  if (mode === 'full') return official;
+  const profiles = dateFnsOffsetProfiles(official, dateFnsBrowserZones);
+  // Pick one representative member per distinct quarterly offset profile (66 total).
+  return profiles.profiles.map(profile => profile.representative ?? profile.members[0]);
+}
+
 async function main() {
   const { values } = parseArgs({ options: {
     repo: { type: 'string' },
@@ -235,11 +251,16 @@ async function main() {
     list: { type: 'boolean' },
     'screen-only': { type: 'boolean' },
     discover: { type: 'boolean' },
+    'zones-quarterly': { type: 'boolean' },
+    'zones-full': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log('Usage: node --env-file-if-exists=.env src/datefns-tz-audit.ts --repo <pinned date-fns clone> --tools <ESLint/SonarJS directory> --pnpm <absolute executable> [--exclude-ledger <json>] [--only <candidate ID>] [--list | --screen-only --run <private directory> | --discover --run <private directory>]');
+    console.log('Usage: node --env-file-if-exists=.env src/datefns-tz-audit.ts --repo <pinned date-fns clone> --tools <ESLint/SonarJS directory> --pnpm <absolute executable> [--exclude-ledger <json>] [--only <candidate ID>] [--zones-quarterly | --zones-full] [--list | --screen-only --run <private directory> | --discover --run <private directory>]');
     return;
+  }
+  if (values['zones-quarterly'] && values['zones-full']) {
+    throw new Error('Select at most one of --zones-quarterly or --zones-full');
   }
   if (!values.repo || !values.tools || !values.pnpm) throw new Error('Missing configuration');
   const allowedBase = realpathSync(process.cwd());
@@ -276,9 +297,24 @@ async function main() {
   if (realRel === '..' || realRel.startsWith(`..${sep}`) || isAbsolute(realRel)) {
     throw new Error('Run directory escapes allowed root');
   }
-  const results = await screenDateFnsTz(selected, repositoryPath, signal.signal, realDirectory);
-  const witnessedResults = results.filter(result => result.status === 'witnesses');
-  console.log(`@date-fns/tz distinct witnesses available for ${witnessedResults.length} of ${results.length} screened candidates.`);
+  const zoneMode = values['zones-full'] ? 'full' : values['zones-quarterly'] ? 'quarterly' : 'default';
+  const matrixZones = selectTzMatrixZones(repositoryPath, zoneMode);
+  const probesPath = join(realDirectory, 'datefns-tz-probes.json');
+  const probesInfo = lstatSync(probesPath, { throwIfNoEntry: false });
+  const results = probesInfo?.isFile() && !probesInfo.isSymbolicLink() && probesInfo.size <= 1_000_000
+    ? (() => {
+        const saved = JSON.parse(readFileSync(probesPath, 'utf8'));
+        const selectedIds = new Set(selected.map(item => item.candidate.candidateId));
+        if (saved.revision === selected[0].target.revision && Array.isArray(saved.results) &&
+            selected.every(item => saved.results.some((r: TzScreenResult) => r.candidateId === item.candidate.candidateId))) {
+          return (saved.results as TzScreenResult[]).filter(r => selectedIds.has(r.candidateId));
+        }
+        return undefined;
+      })()
+    : undefined;
+  const screenedResults = results ?? await screenDateFnsTz(selected, repositoryPath, signal.signal, realDirectory);
+  const witnessedResults = screenedResults.filter(result => result.status === 'witnesses');
+  console.log(`@date-fns/tz distinct witnesses available for ${witnessedResults.length} of ${screenedResults.length} screened candidates (matrix: ${zoneMode}, ${matrixZones.length} configured Node TZ labels).`);
   if (values['screen-only'] || signal.signal.aborted) return;
 
   const executable = process.env.FALSEGREEN_TIRION_EXECUTABLE;
@@ -298,14 +334,14 @@ async function main() {
     configureTirionHome(home, worker);
     const agents = { investigator, worker, tirionHome: home, executable };
     const invById = new Map(investigations.map(item => [item.candidate.candidateId, item]));
-    const verify = dateFnsTzVerification(defaultTzMatrixZones);
+    const verify = dateFnsTzVerification(matrixZones);
     const state = await runCampaign({
       directory: realDirectory,
       candidates: investigations.map(item => item.candidate),
       signal: signal.signal,
       planContext: digest(JSON.stringify({
         investigations,
-        zones: defaultTzMatrixZones,
+        zones: matrixZones,
         investigator: [investigator.provider, investigator.model],
         worker: [worker.provider, worker.model],
       })),
@@ -323,6 +359,18 @@ async function main() {
         });
       },
     });
+    const html = renderCampaignReport(
+      state,
+      entry => {
+        const cpPath = join(realDirectory, entry.directory, 'checkpoint.json');
+        const info = lstatSync(cpPath, { throwIfNoEntry: false });
+        return info?.isFile() && !info.isSymbolicLink() && info.size <= 5_000_000
+          ? JSON.parse(readFileSync(cpPath, 'utf8'))
+          : undefined;
+      },
+      candidate => invById.get(candidate.candidateId)?.target,
+    );
+    atomicWrite(realDirectory, 'morning-report.html', html);
     console.log('@date-fns/tz audit completed ' + state.entries.filter(entry => entry.status === 'done').length + ' of ' + state.entries.length + ' candidates.');
     if (state.entries.some(entry => entry.status !== 'done')) process.exitCode = 1;
   } finally {
