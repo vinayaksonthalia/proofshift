@@ -135,6 +135,11 @@ export function tzContractAssertions(target: DateFnsTzTarget): string[] {
       ['+05:45', '2024-06-15T12:00:00Z', 345],
       ['-03:30', '2024-06-15T12:00:00Z', -210],
       ['-04:30', '2024-06-15T12:00:00Z', -270],
+      // Historical local mean time (LMT) with positive seconds precision.
+      ['Asia/Shanghai', '1900-01-01T00:00:00Z', 485 + 43 / 60],
+      ['Europe/Paris', '1900-01-01T00:00:00Z', 9 + 21 / 60],
+      ['Asia/Tokyo', '1880-01-01T00:00:00Z', 558 + 59 / 60],
+      ['Asia/Manila', '1890-01-01T00:00:00Z', 483 + 52 / 60],
     ] as const) {
       add(`tzOffset(${JSON.stringify(zone)}, new Date(${JSON.stringify(iso)}))`, offset);
     }
