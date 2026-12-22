@@ -1,6 +1,6 @@
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { runCampaign } from './campaign.ts';
 import { configureTirionHome, route } from './cli-config.ts';
@@ -27,10 +27,23 @@ function readScreenPlan(directory: string): ScreenPlan {
   return manifest;
 }
 
-export function loadExhaustionLedger(filePath: string): Set<string> {
-  const info = lstatSync(filePath);
-  if (!info.isFile() || info.size > 200_000) throw new Error('Invalid exhaustion ledger file');
-  const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+function isContainedIn(baseDir: string, targetPath: string): boolean {
+  const rel = relative(baseDir, targetPath);
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+export function loadExhaustionLedger(filePath: string, baseDir: string = process.cwd()): Set<string> {
+  if (!filePath || filePath.includes('\0')) throw new Error('Invalid exhaustion ledger path');
+  const allowedBase = realpathSync(resolve(baseDir));
+  const candidate = resolve(allowedBase, filePath);
+  if (!isContainedIn(allowedBase, candidate)) throw new Error('Exhaustion ledger path escapes allowed directory');
+  const info = lstatSync(candidate);
+  if (!info.isFile() || info.isSymbolicLink() || info.size > 200_000) {
+    throw new Error('Invalid exhaustion ledger file');
+  }
+  const realFile = realpathSync(candidate);
+  if (!isContainedIn(allowedBase, realFile)) throw new Error('Exhaustion ledger escapes allowed directory');
+  const parsed: unknown = JSON.parse(readFileSync(realFile, 'utf8'));
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Invalid exhaustion ledger schema');
   }

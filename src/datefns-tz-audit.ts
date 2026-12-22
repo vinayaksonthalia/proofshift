@@ -1,5 +1,5 @@
 import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadExhaustionLedger } from './datefns-audit.ts';
 import { dateFnsTzFiles, planDateFnsTz, tzContractAssertions, type DateFnsTzTarget } from './datefns-tz.ts';
@@ -148,10 +148,21 @@ async function main() {
   const signal = new AbortController();
   process.once('SIGINT', () => signal.abort());
   process.once('SIGTERM', () => signal.abort());
-  const directory = resolve(values.run);
+  const allowedBase = realpathSync(process.cwd());
+  const directory = resolve(allowedBase, values.run);
+  const rel = relative(allowedBase, directory);
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    throw new Error('Run directory escapes allowed root');
+  }
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  if (!lstatSync(directory).isDirectory()) throw new Error('Invalid run directory');
-  const results = await screenDateFnsTz(selected, repositoryPath, signal.signal, directory);
+  const dirInfo = lstatSync(directory);
+  if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) throw new Error('Invalid run directory');
+  const realDirectory = realpathSync(directory);
+  const realRel = relative(allowedBase, realDirectory);
+  if (realRel === '..' || realRel.startsWith(`..${sep}`) || isAbsolute(realRel)) {
+    throw new Error('Run directory escapes allowed root');
+  }
+  const results = await screenDateFnsTz(selected, repositoryPath, signal.signal, realDirectory);
   const witnessed = results.filter(result => result.status === 'witnesses').length;
   console.log(`@date-fns/tz distinct witnesses available for ${witnessed} of ${results.length} screened candidates.`);
 }

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PublishCandidateResult, VerifyCandidateResult } from "./github.ts";
@@ -156,8 +156,11 @@ export function openRun(runDir: string, identity: RunIdentity) {
 }
 
 export function runGit(cwd: string, args: string[], input?: string): string {
+  if (!cwd || cwd.includes("\0")) throw new Error("Invalid Git working directory");
+  const resolvedCwd = realpathSync(cwd);
+  if (!lstatSync(resolvedCwd).isDirectory()) throw new Error("Invalid Git working directory");
   const result = spawnSync("/usr/bin/git", ["-c", "core.hooksPath=/dev/null", ...args], {
-    cwd, input, encoding: "utf8", timeout: 10_000, maxBuffer: 1_000_000,
+    cwd: resolvedCwd, input, encoding: "utf8", timeout: 10_000, maxBuffer: 1_000_000,
     env: { PATH: "/usr/bin:/bin", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_TERMINAL_PROMPT: "0" },
   });
   if (result.status !== 0 || result.error) throw new Error("Local Git operation failed");

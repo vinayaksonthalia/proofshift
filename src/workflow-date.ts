@@ -64,20 +64,44 @@ export function dateChallengerContext(target: ChallengerContract['target'], work
 }
 
 function extractJsDocContract(header: string, maxChars: number): string | undefined {
-  const blocks = header.match(/\/\*\*[\s\S]*?\*\//g);
-  const block = blocks?.at(-1);
-  if (!block) return undefined;
-  const beforeExample = block.split(/\n\s*\*\s*@example\b/)[0];
-  const text = beforeExample
-    .replace(/^\/\*\*\s*/, '')
-    .replace(/\s*\*\/$/, '')
-    .split('\n')
-    .map(line => line.replace(/^\s*\*\s?/, ''))
-    .filter(line => !/^@(?:name|category|typeParam)\b/.test(line.trim()))
-    .join('\n')
-    .replace(/\*\*You don't need date-fns\\?\*\*\*:[\s\S]*?(?=\n@|\n*$)/i, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const end = header.lastIndexOf('*/');
+  if (end === -1) return undefined;
+  const start = header.lastIndexOf('/**', end);
+  if (start === -1) return undefined;
+  let body = header.slice(start + 3, end).trim();
+  const lines = body.split('\n');
+  const cleaned: string[] = [];
+  let skippingPromo = false;
+  for (const rawLine of lines) {
+    const trimmedStart = rawLine.trimStart();
+    const withoutStar = trimmedStart.startsWith('*')
+      ? (trimmedStart[1] === ' ' ? trimmedStart.slice(2) : trimmedStart.slice(1))
+      : rawLine;
+    const lineTrimmed = withoutStar.trim();
+    if (lineTrimmed.startsWith('@example')) break;
+    if (skippingPromo) {
+      if (lineTrimmed.startsWith('@')) skippingPromo = false;
+      else continue;
+    }
+    if (/^\*\*You don't need date-fns\\?\*\*\*:/i.test(lineTrimmed)) {
+      skippingPromo = true;
+      continue;
+    }
+    if (/^@(?:name|category|typeParam)\b/.test(lineTrimmed)) continue;
+    cleaned.push(withoutStar);
+  }
+  const collapsed: string[] = [];
+  let blankRun = 0;
+  for (const line of cleaned) {
+    if (line.trim() === '') {
+      blankRun++;
+      if (blankRun <= 1) collapsed.push('');
+    } else {
+      blankRun = 0;
+      collapsed.push(line);
+    }
+  }
+  const text = collapsed.join('\n').trim();
   return text ? text.slice(0, maxChars) : undefined;
 }
 
