@@ -25,6 +25,13 @@ const coreExtraHelpers = [
   'differenceInDays', 'add', 'getWeekOfMonth', 'areIntervalsOverlapping',
   'max', 'min', 'getISOWeekYear', 'getWeekYear',
 ] as const;
+const coreWave2Helpers = [
+  'roundToNearestMinutes', 'roundToNearestHours', 'closestTo', 'closestIndexTo',
+  'parseJSON', 'formatDuration', 'compareAsc', 'compareDesc',
+  'isWithinInterval', 'isLeapYear', 'isSameMonth', 'getISODay', 'getDaysInYear',
+  'differenceInYears', 'differenceInISOWeekYears',
+  'setDay', 'setYear', 'endOfWeek', 'startOfWeek', 'lastDayOfWeek', 'nextDay', 'previousDay',
+] as const;
 export const tokenFiles = [
   { helper: 'parse', source: 'parse/_lib/utils.ts' },
   { helper: 'parse', source: 'parse/_lib/parsers/DateParser.ts' },
@@ -53,7 +60,7 @@ const replacements: Record<string, string> = {
 
 type Ast = { type: string; range: [number, number]; operator?: string; left?: Ast; right?: Ast; [key: string]: unknown };
 type Anchor = { before: string; after: string; line: number };
-export type DateFnsPack = 'base' | 'extended' | 'variants' | 'month-days' | 'calendar' | 'tokens' | 'core-extra' | 'parsers';
+export type DateFnsPack = 'base' | 'extended' | 'variants' | 'month-days' | 'calendar' | 'tokens' | 'core-extra' | 'parsers' | 'core-wave2';
 
 function operators(ast: unknown, includeTightenedLoops: boolean, variants: boolean, calendar = false): Ast[] {
   const hits: Ast[] = [];
@@ -254,11 +261,12 @@ export function planDateFns(repositoryPath: string, tools: string, pnpm: string,
   const tokens = pack === 'tokens';
   const parsers = pack === 'parsers';
   const coreExtra = pack === 'core-extra';
+  const coreWave2 = pack === 'core-wave2';
   const scope = pack === 'month-days' ? ['parseISO'] : variants ? [...helpers, ...extendedHelpers] :
-    pack === 'extended' ? extendedHelpers : calendar ? calendarHelpers : coreExtra ? coreExtraHelpers : helpers;
+    pack === 'extended' ? extendedHelpers : calendar ? calendarHelpers : coreExtra ? coreExtraHelpers : coreWave2 ? coreWave2Helpers : helpers;
   const files = tokens ? tokenFiles : parsers ? parserFiles : scope.map(helper => ({ helper, source: helper + '/index.ts' }));
   for (const { helper, source: sourcePath } of files) {
-    const threshold = coreExtra ? 1 : parsers ? 0 : (calendar || tokens) ?
+    const threshold = coreExtra ? 1 : (parsers || coreWave2) ? 0 : (calendar || tokens) ?
       (sourcePath === 'parse/_lib/parsers/Hour0To11Parser.ts' ? 2 :
         ['addMonths/index.ts', 'getOverlappingDaysInIntervals/index.ts', 'parse/_lib/parsers/DateParser.ts',
           'parse/_lib/parsers/DayOfYearParser.ts', 'parse/_lib/parsers/Hour1to12Parser.ts',
@@ -284,9 +292,9 @@ export function planDateFns(repositoryPath: string, tools: string, pnpm: string,
       messages.filter((message: { ruleId: string }) => message.ruleId === 'sonarjs/cognitive-complexity')
         .map((message: { line: number }) => message.line)) : [];
     const anchors = pack === 'month-days' ? monthDayAnchors(content) :
-      operators(ast, threshold !== undefined, variants || calendar || tokens || coreExtra || parsers, calendar)
+      operators(ast, threshold !== undefined, variants || calendar || tokens || coreExtra || parsers || coreWave2, calendar)
       .filter(node => !(tokens || parsers) || ranges.some(({ range: [start, end] }) => node.range[0] >= start && node.range[1] <= end))
-      .flatMap(node => calendar ? calendarAnchors(content, node) : (tokens || coreExtra || parsers) ?
+      .flatMap(node => calendar ? calendarAnchors(content, node) : (tokens || coreExtra || parsers || coreWave2) ?
         [uniqueAnchor(content, node), ...semanticAnchors(content, node)] :
         variants ? semanticAnchors(content, node) : [uniqueAnchor(content, node)])
       .filter((anchor): anchor is Anchor => anchor !== undefined);

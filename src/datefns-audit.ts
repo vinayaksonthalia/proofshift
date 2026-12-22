@@ -18,7 +18,7 @@ function readScreenPlan(directory: string): ScreenPlan {
   const info = lstatSync(file);
   if (!info.isFile() || info.size > 100_000) throw new Error('Invalid date-fns screening manifest');
   const manifest: ScreenPlan = JSON.parse(readFileSync(file, 'utf8'));
-  if (!['base', 'extended', 'variants', 'month-days', 'calendar', 'tokens', 'core-extra', 'parsers'].includes(manifest.pack) ||
+  if (!['base', 'extended', 'variants', 'month-days', 'calendar', 'tokens', 'core-extra', 'parsers', 'core-wave2'].includes(manifest.pack) ||
       !Array.isArray(manifest.ids) || !manifest.ids.length ||
       new Set(manifest.ids).size !== manifest.ids.length ||
       manifest.ids.some(id => !/^[a-z0-9]+-\d+-[a-f0-9]{10}$/.test(id))) {
@@ -75,7 +75,7 @@ async function main() {
     discover: { type: 'boolean' }, 'screen-only': { type: 'boolean' },
     'include-screen': { type: 'string', multiple: true },
     extended: { type: 'boolean' }, variants: { type: 'boolean' }, 'month-days': { type: 'boolean' },
-    calendar: { type: 'boolean' }, tokens: { type: 'boolean' }, 'core-extra': { type: 'boolean' }, parsers: { type: 'boolean' },
+    calendar: { type: 'boolean' }, tokens: { type: 'boolean' }, 'core-extra': { type: 'boolean' }, parsers: { type: 'boolean' }, 'core-wave2': { type: 'boolean' },
     browser: { type: 'boolean' }, 'browser-preflight': { type: 'boolean' },
     'browser-offset-profiles': { type: 'boolean' },
     'retry-probe-errors': { type: 'boolean' },
@@ -88,7 +88,7 @@ async function main() {
     try {
       if (!values.repo || !values.tools || !values.pnpm) throw new Error('Missing configuration');
       const repositoryPath = realpathSync(values.repo);
-      const packChoices = (['extended', 'variants', 'month-days', 'calendar', 'tokens', 'core-extra', 'parsers'] as const).filter(name => values[name]);
+      const packChoices = (['extended', 'variants', 'month-days', 'calendar', 'tokens', 'core-extra', 'parsers', 'core-wave2'] as const).filter(name => values[name]);
       if (packChoices.length > 1) throw new Error('Select one date-fns pack');
       const pack: DateFnsPack = packChoices[0] ?? 'base';
       if (values['include-screen'] && (packChoices.length || values.only ||
@@ -160,14 +160,14 @@ async function main() {
               select(manifest.pack, manifest.ids), repositoryPath, signal.signal, screenDir,
               { variants: manifest.pack === 'variants', monthDays: manifest.pack === 'month-days',
                 calendar: manifest.pack === 'calendar', tokens: manifest.pack === 'tokens',
-                coreExtra: manifest.pack === 'core-extra', parsers: manifest.pack === 'parsers', readOnly: true },
+                coreExtra: manifest.pack === 'core-extra', parsers: manifest.pack === 'parsers', coreWave2: manifest.pack === 'core-wave2', readOnly: true },
             ));
           }
         } else if (values.discover || values['screen-only']) {
           screened = await discoverDateFnsWitnesses(selected, repositoryPath, signal.signal, directory, {
             variants: pack === 'variants', monthDays: pack === 'month-days',
             calendar: pack === 'calendar', tokens: pack === 'tokens',
-            coreExtra: pack === 'core-extra', parsers: pack === 'parsers',
+            coreExtra: pack === 'core-extra', parsers: pack === 'parsers', coreWave2: pack === 'core-wave2',
             retryErrors: values['retry-probe-errors'],
           });
         }

@@ -37,7 +37,11 @@ export function dateChallengerContext(target: ChallengerContract['target'], work
       'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'eachMonthOfInterval',
       'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration', 'milliseconds',
       'differenceInDays', 'add', 'getWeekOfMonth', 'areIntervalsOverlapping',
-      'max', 'min', 'getISOWeekYear', 'getWeekYear'] as const)
+      'max', 'min', 'getISOWeekYear', 'getWeekYear',
+      'roundToNearestMinutes', 'roundToNearestHours', 'closestTo', 'closestIndexTo',
+      'formatDuration', 'compareAsc', 'compareDesc', 'isWithinInterval', 'isLeapYear',
+      'isSameMonth', 'getISODay', 'getDaysInYear', 'differenceInYears', 'differenceInISOWeekYears',
+      'setDay', 'setYear', 'endOfWeek', 'startOfWeek', 'lastDayOfWeek', 'nextDay', 'previousDay'] as const)
       .filter(api => path === `pkgs/core/src/${api}/test.ts` && importedFrom(api, '\\./index\\.ts'))
     : (['parse', 'format', 'isValid', 'preparse'] as const).filter(api => importedFrom(api, '@/index\\.ts'));
   const { path: sourcePath, line, before, after } = target.mutation;
@@ -114,11 +118,11 @@ function extractJsDocContract(header: string, maxChars: number): string | undefi
 
 function dateFnsResultHint(apis: readonly CalendarApi[]): string {
   const hints: string[] = [];
-  const valueApis = apis.filter(a => ['format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInDays', 'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'getWeekOfMonth', 'getISOWeekYear', 'getWeekYear', 'areIntervalsOverlapping', 'milliseconds'].includes(a));
+  const valueApis = apis.filter(a => ['format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInDays', 'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'getWeekOfMonth', 'getISOWeekYear', 'getWeekYear', 'areIntervalsOverlapping', 'milliseconds', 'closestIndexTo', 'formatDuration', 'compareAsc', 'compareDesc', 'isWithinInterval', 'isLeapYear', 'isSameMonth', 'getISODay', 'getDaysInYear', 'differenceInYears', 'differenceInISOWeekYears'].includes(a));
   if (valueApis.length) {
     hints.push('use "value" for ' + valueApis.join(', '));
   }
-  const dateApis = apis.filter(a => ['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'add', 'set', 'max', 'min'].includes(a));
+  const dateApis = apis.filter(a => ['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'add', 'set', 'max', 'min', 'roundToNearestMinutes', 'roundToNearestHours', 'closestTo', 'setDay', 'setYear', 'endOfWeek', 'startOfWeek', 'lastDayOfWeek', 'nextDay', 'previousDay'].includes(a));
   if (dateApis.length) {
     hints.push('use "epoch", "iso" or "invalid-date" for ' + dateApis.join(', '));
   }
@@ -140,11 +144,15 @@ function dateFnsArgHint(apis: readonly CalendarApi[]): string {
   if (apis.includes('format')) shapes.push('format(date, pattern, options?)');
   if (apis.includes('parse')) shapes.push('parse(text, pattern, referenceDate, options?)');
   if (apis.some(a => a === 'parseISO' || a === 'parseJSON')) shapes.push('parseISO/parseJSON(text, options?)');
-  if (apis.some(a => ['formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInDays', 'differenceInBusinessDays'].includes(a))) {
+  if (apis.some(a => ['formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInDays', 'differenceInBusinessDays', 'compareAsc', 'compareDesc', 'isSameMonth', 'differenceInYears', 'differenceInISOWeekYears'].includes(a))) {
     shapes.push('(date, baseDate, options?)');
   }
   if (apis.includes('add')) shapes.push('add(date, durationObject, options?)');
-  if (apis.some(a => ['getWeekOfMonth', 'getISOWeekYear', 'getWeekYear'].includes(a))) {
+  if (apis.includes('formatDuration')) shapes.push('formatDuration(durationObject, options?)');
+  if (apis.includes('isWithinInterval')) shapes.push('isWithinInterval(date, { start, end }, options?)');
+  if (apis.some(a => ['closestTo', 'closestIndexTo'].includes(a))) shapes.push('(dateToCompare, datesArray, options?)');
+  if (apis.some(a => ['setDay', 'setYear', 'nextDay', 'previousDay'].includes(a))) shapes.push('(date, number, options?)');
+  if (apis.some(a => ['getWeekOfMonth', 'getISOWeekYear', 'getWeekYear', 'roundToNearestMinutes', 'roundToNearestHours', 'isLeapYear', 'getISODay', 'getDaysInYear', 'endOfWeek', 'startOfWeek', 'lastDayOfWeek'].includes(a))) {
     shapes.push('(date, options?)');
   }
   if (apis.some(a => ['max', 'min'].includes(a))) shapes.push('(datesArray, options?)');

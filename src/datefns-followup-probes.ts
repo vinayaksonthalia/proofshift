@@ -545,3 +545,207 @@ export function parserContractAssertions(helper: string): string[] {
   for (const [text, pattern, expected] of cases) add(text, pattern, ref, expected);
   return [...new Set(assertions)];
 }
+
+export function coreWave2ContractAssertions(helper: string): string[] {
+  const assertions: string[] = [];
+  const add = (expr: string, expected: unknown) => assertions.push(`expect(${expr}).toBe(${JSON.stringify(expected)});`);
+  const utcTz = `, { in: tz('UTC') }`;
+  if (helper === 'roundToNearestMinutes') {
+    for (const [h, m, s, opts, eh, em] of [
+      [12, 12, 0, `{ in: tz('UTC') }`, 12, 12],
+      [12, 12, 29, `{ in: tz('UTC') }`, 12, 12],
+      [12, 12, 30, `{ in: tz('UTC') }`, 12, 13],
+      [12, 12, 0, `{ nearestTo: 15, in: tz('UTC') }`, 12, 15],
+      [12, 7, 29, `{ nearestTo: 15, in: tz('UTC') }`, 12, 0],
+      [12, 7, 30, `{ nearestTo: 15, in: tz('UTC') }`, 12, 15],
+      [12, 7, 30, `{ nearestTo: 15, roundingMethod: 'floor', in: tz('UTC') }`, 12, 0],
+      [12, 1, 0, `{ nearestTo: 15, roundingMethod: 'ceil', in: tz('UTC') }`, 12, 15],
+      [12, 22, 30, `{ nearestTo: 15, roundingMethod: 'trunc', in: tz('UTC') }`, 12, 15],
+      [23, 55, 0, `{ nearestTo: 15, in: tz('UTC') }`, 24, 0],
+    ] as const) add(`+roundToNearestMinutes(${plain(utc(2024, 5, 15, h, m, s))}, ${opts})`, utc(2024, 5, 15, eh, em, 0));
+    assertions.push(`expect(+roundToNearestMinutes(${plain(utc(2024, 5, 15, 12, 10))}, { nearestTo: 0, in: tz('UTC') })).toBeNaN();`);
+    assertions.push(`expect(+roundToNearestMinutes(${plain(utc(2024, 5, 15, 12, 10))}, { nearestTo: 31, in: tz('UTC') })).toBeNaN();`);
+  }
+  if (helper === 'roundToNearestHours') {
+    for (const [d, h, m, opts, ed, eh] of [
+      [15, 12, 29, `{ in: tz('UTC') }`, 15, 12],
+      [15, 12, 30, `{ in: tz('UTC') }`, 15, 13],
+      [15, 13, 0, `{ nearestTo: 6, in: tz('UTC') }`, 15, 12],
+      [15, 15, 0, `{ nearestTo: 6, in: tz('UTC') }`, 15, 18],
+      [15, 15, 0, `{ nearestTo: 6, roundingMethod: 'floor', in: tz('UTC') }`, 15, 12],
+      [15, 12, 1, `{ nearestTo: 6, roundingMethod: 'ceil', in: tz('UTC') }`, 15, 18],
+      [15, 17, 59, `{ nearestTo: 6, roundingMethod: 'trunc', in: tz('UTC') }`, 15, 12],
+      [15, 22, 0, `{ nearestTo: 6, in: tz('UTC') }`, 16, 0],
+    ] as const) add(`+roundToNearestHours(${plain(utc(2024, 5, d, h, m))}, ${opts})`, utc(2024, 5, ed, eh, 0));
+    assertions.push(`expect(+roundToNearestHours(${plain(utc(2024, 5, 15, 12, 0))}, { nearestTo: 0, in: tz('UTC') })).toBeNaN();`);
+    assertions.push(`expect(+roundToNearestHours(${plain(utc(2024, 5, 15, 12, 0))}, { nearestTo: 13, in: tz('UTC') })).toBeNaN();`);
+  }
+  if (helper === 'closestTo' || helper === 'closestIndexTo') {
+    const b = utc(2024, 5, 15, 12);
+    const wrap = (ms: number) => helper === 'closestTo' ? `+closestTo(${plain(ms)}, ` : `closestIndexTo(${plain(ms)}, `;
+    const exp = (ms: number, idx: number) => helper === 'closestTo' ? ms : idx;
+    for (const [targetOff, list, winOff, winIdx] of [
+      [0, [-10, -2, 3, 10], -2, 1],
+      [0, [5, -1, 1], -1, 1],
+      [10, [0, 8, 13, 20], 8, 1],
+      [0, [100], 100, 0],
+      [-5, [-20, -6, 0], -6, 1],
+      [7, [1, 4, 9, 15], 9, 2],
+    ] as const) {
+      const arr = `[${list.map(o => plain(b + o * hour)).join(', ')}]`;
+      add(`${wrap(b + targetOff * hour)}${arr})`, exp(b + winOff * hour, winIdx));
+    }
+    assertions.push(`expect(${wrap(b)}[])).toBeUndefined();`);
+    assertions.push(`expect(${helper === 'closestTo' ? '+' : ''}${helper}(new Date(NaN), [${plain(b)}])).${helper === 'closestTo' ? 'toBeNaN()' : 'toBeNaN()'};`);
+  }
+  if (helper === 'parseJSON') {
+    for (const [text, expected] of [
+      ['2024-06-15T12:30:45.123Z', Date.parse('2024-06-15T12:30:45.123Z')],
+      ['2024-06-15T12:30:45Z', Date.parse('2024-06-15T12:30:45Z')],
+      ['2024-06-15T12:30:45+05:30', Date.parse('2024-06-15T07:00:45Z')],
+      ['2024-06-15T12:30:45-04:00', Date.parse('2024-06-15T16:30:45Z')],
+      ['2024-06-15 12:30:45.5Z', Date.parse('2024-06-15T12:30:45.500Z')],
+      ['2024-06-15T12:30:45.123456Z', Date.parse('2024-06-15T12:30:45.123Z')],
+      ['2024-02-29T00:00:00Z', Date.parse('2024-02-29T00:00:00Z')],
+      ['1999-12-31T23:59:59+02:00', Date.parse('1999-12-31T21:59:59Z')],
+    ] as const) add(`+parseJSON(${JSON.stringify(text)})`, expected);
+    for (const bad of ['invalid', '', '2024-13-01T00:00:00Z', '2024-06-15T25:00:00Z']) {
+      assertions.push(`expect(+parseJSON(${JSON.stringify(bad)})).toBeNaN();`);
+    }
+  }
+  if (helper === 'formatDuration') {
+    for (const [dur, opts, expected] of [
+      [{ years: 2, months: 3 }, undefined, '2 years 3 months'],
+      [{ years: 1, days: 1, hours: 1 }, undefined, '1 year 1 day 1 hour'],
+      [{ minutes: 0, seconds: 5 }, undefined, '5 seconds'],
+      [{ minutes: 0, seconds: 5 }, { zero: true, format: ['minutes', 'seconds'] }, '0 minutes 5 seconds'],
+      [{ hours: 2, minutes: 30 }, { delimiter: ', ' }, '2 hours, 30 minutes'],
+      [{ hours: 2, minutes: 30 }, { format: ['hours'] }, '2 hours'],
+      [{}, undefined, ''],
+      [{ weeks: 1, days: 2 }, undefined, '1 week 2 days'],
+      [{ seconds: 0 }, { zero: true }, '0 years 0 months 0 weeks 0 days 0 hours 0 minutes 0 seconds'],
+      [{ days: 3, seconds: 1 }, undefined, '3 days 1 second'],
+    ] as const) {
+      add(opts ? `formatDuration(${JSON.stringify(dur)}, ${JSON.stringify(opts)})` : `formatDuration(${JSON.stringify(dur)})`, expected);
+    }
+  }
+  if (helper === 'compareAsc' || helper === 'compareDesc') {
+    const sign = helper === 'compareAsc' ? 1 : -1;
+    const b = utc(2024, 5, 15, 12);
+    for (const [o1, o2, ord] of [
+      [0, 1, -1], [1, 0, 1], [0, 0, 0], [-5, 5, -1], [5, -5, 1], [100, 99, 1],
+    ] as const) add(`${helper}(${plain(b + o1 * day)}, ${plain(b + o2 * day)})`, ord === 0 ? 0 : ord * sign);
+    assertions.push(`expect(${helper}(new Date(NaN), ${plain(b)})).toBeNaN();`);
+    assertions.push(`expect(${helper}(${plain(b)}, new Date(NaN))).toBeNaN();`);
+  }
+  if (helper === 'isWithinInterval') {
+    const b = utc(2024, 5, 10, 12);
+    for (const [t, s, e, expected] of [
+      [10, 10, 15, true], [15, 10, 15, true], [12, 10, 15, true],
+      [9, 10, 15, false], [16, 10, 15, false],
+      [12, 15, 10, true], [10, 15, 10, true], [15, 15, 10, true],
+      [9, 15, 10, false], [16, 15, 10, false],
+    ] as const) add(`isWithinInterval(${plain(b + (t - 10) * day)}, ${interval(plain(b + (s - 10) * day), plain(b + (e - 10) * day))})`, expected);
+  }
+  if (helper === 'isLeapYear') {
+    for (const [y, expected] of [
+      [2000, true], [2024, true], [2020, true], [2400, true],
+      [1900, false], [2100, false], [2023, false], [2025, false],
+    ] as const) add(`isLeapYear(${plain(utc(y, 5, 15))}${utcTz})`, expected);
+    add(`isLeapYear(${plain(instant('2024-12-31T22:00:00-05:00'))}, { in: tz('America/New_York') })`, true);
+    add(`isLeapYear(${plain(instant('2025-01-01T02:00:00+09:00'))}, { in: tz('Asia/Tokyo') })`, false);
+  }
+  if (helper === 'isSameMonth') {
+    for (const [a, b, expected] of [
+      [utc(2024, 5, 1), utc(2024, 5, 30), true],
+      [utc(2024, 5, 1), utc(2024, 6, 1), false],
+      [utc(2024, 5, 1), utc(2025, 5, 1), false],
+      [utc(2024, 1, 1), utc(2024, 1, 29), true],
+    ] as const) add(`isSameMonth(${plain(a)}, ${plain(b)}${utcTz})`, expected);
+    add(`isSameMonth(${zoned(instant('2024-02-01T02:00:00+09:00'), 'Asia/Tokyo')}, ${zoned(instant('2024-01-31T20:00:00+09:00'), 'Asia/Tokyo')})`, false);
+    add(`isSameMonth(${zoned(instant('2024-01-31T22:00:00-05:00'), 'America/New_York')}, ${zoned(instant('2024-02-01T02:00:00-05:00'), 'America/New_York')})`, false);
+  }
+  if (helper === 'getISODay') {
+    for (const [d, expected] of [[9, 7], [10, 1], [11, 2], [12, 3], [13, 4], [14, 5], [15, 6]] as const) {
+      add(`getISODay(${plain(utc(2024, 5, d, 12))}${utcTz})`, expected);
+    }
+    add(`getISODay(${plain(instant('2024-06-10T02:00:00+09:00'))}, { in: tz('Asia/Tokyo') })`, 1);
+    add(`getISODay(${plain(instant('2024-06-09T22:00:00-04:00'))}, { in: tz('America/New_York') })`, 7);
+  }
+  if (helper === 'getDaysInYear') {
+    for (const [y, expected] of [[2000, 366], [2024, 366], [1900, 365], [2023, 365], [2025, 365], [2100, 365]] as const) {
+      add(`getDaysInYear(${plain(utc(y, 5, 15))}${utcTz})`, expected);
+    }
+    add(`getDaysInYear(${plain(instant('2024-12-31T22:00:00-05:00'))}, { in: tz('America/New_York') })`, 366);
+    add(`getDaysInYear(${plain(instant('2025-01-01T02:00:00+09:00'))}, { in: tz('Asia/Tokyo') })`, 365);
+  }
+  if (helper === 'differenceInYears') {
+    for (const [y1, m1, d1, y2, m2, d2, expected] of [
+      [2025, 5, 15, 2024, 5, 15, 1],
+      [2025, 5, 14, 2024, 5, 15, 0],
+      [2024, 5, 15, 2025, 5, 15, -1],
+      [2024, 5, 15, 2025, 5, 14, 0],
+      [2025, 1, 28, 2024, 1, 29, 0],
+      [2025, 2, 1, 2024, 1, 29, 1],
+      [2028, 1, 29, 2024, 1, 29, 4],
+    ] as const) add(`differenceInYears(${zoned(utc(y1, m1, d1, 12))}, ${zoned(utc(y2, m2, d2, 12))})`, expected);
+  }
+  if (helper === 'differenceInISOWeekYears') {
+    for (const [y1, m1, d1, y2, m2, d2, expected] of [
+      [2025, 0, 1, 2024, 0, 1, 1],
+      [2024, 11, 30, 2024, 0, 1, 1],
+      [2024, 11, 29, 2024, 0, 1, 0],
+      [2024, 0, 1, 2025, 0, 1, -1],
+      [2027, 0, 3, 2026, 0, 1, 0],
+      [2027, 0, 4, 2026, 0, 1, 1],
+    ] as const) add(`differenceInISOWeekYears(${zoned(utc(y1, m1, d1, 12))}, ${zoned(utc(y2, m2, d2, 12))})`, expected);
+  }
+  if (helper === 'setDay') {
+    for (const [d, target, opts, ed] of [
+      [12, 0, `{ in: tz('UTC') }`, 9],
+      [12, 6, `{ in: tz('UTC') }`, 15],
+      [12, 0, `{ weekStartsOn: 1, in: tz('UTC') }`, 16],
+      [12, 1, `{ weekStartsOn: 1, in: tz('UTC') }`, 10],
+      [12, 7, `{ in: tz('UTC') }`, 16],
+      [12, -1, `{ in: tz('UTC') }`, 8],
+    ] as const) add(`+setDay(${plain(utc(2024, 5, d, 12))}, ${target}, ${opts})`, utc(2024, 5, ed, 12));
+  }
+  if (helper === 'setYear') {
+    for (const [y, m, d, ny, em, ed] of [
+      [2024, 5, 15, 2025, 5, 15],
+      [2024, 1, 29, 2025, 1, 28],
+      [2024, 1, 29, 2028, 1, 29],
+      [2023, 0, 1, 2000, 0, 1],
+    ] as const) add(`+setYear(${plain(utc(y, m, d, 12))}, ${ny}${utcTz})`, utc(ny, em, ed, 12));
+  }
+  if (helper === 'startOfWeek') {
+    for (const [d, opts, ed] of [
+      [12, `{ in: tz('UTC') }`, 9],
+      [9, `{ in: tz('UTC') }`, 9],
+      [12, `{ weekStartsOn: 1, in: tz('UTC') }`, 10],
+      [9, `{ weekStartsOn: 1, in: tz('UTC') }`, 3],
+      [15, `{ weekStartsOn: 6, in: tz('UTC') }`, 15],
+    ] as const) add(`+startOfWeek(${plain(utc(2024, 5, d, 15, 30))}, ${opts})`, utc(2024, 5, ed, 0, 0, 0, 0));
+  }
+  if (helper === 'endOfWeek' || helper === 'lastDayOfWeek') {
+    const ms = helper === 'endOfWeek' ? [23, 59, 59, 999] : [0, 0, 0, 0];
+    for (const [d, opts, ed] of [
+      [12, `{ in: tz('UTC') }`, 15],
+      [15, `{ in: tz('UTC') }`, 15],
+      [12, `{ weekStartsOn: 1, in: tz('UTC') }`, 16],
+      [9, `{ weekStartsOn: 1, in: tz('UTC') }`, 9],
+      [15, `{ weekStartsOn: 6, in: tz('UTC') }`, 21],
+    ] as const) add(`+${helper}(${plain(utc(2024, 5, d, 15, 30))}, ${opts})`, utc(2024, 5, ed, ms[0], ms[1], ms[2], ms[3]));
+  }
+  if (helper === 'nextDay') {
+    for (const [d, target, ed] of [
+      [12, 3, 19], [12, 4, 13], [12, 0, 16], [12, 6, 15], [15, 0, 16], [9, 1, 10],
+    ] as const) add(`+nextDay(${plain(utc(2024, 5, d, 12))}, ${target}${utcTz})`, utc(2024, 5, ed, 12));
+  }
+  if (helper === 'previousDay') {
+    for (const [d, target, ed] of [
+      [12, 3, 5], [12, 2, 11], [12, 0, 9], [12, 6, 8], [9, 6, 8], [15, 5, 14],
+    ] as const) add(`+previousDay(${plain(utc(2024, 5, d, 12))}, ${target}${utcTz})`, utc(2024, 5, ed, 12));
+  }
+  return [...new Set(assertions)];
+}
