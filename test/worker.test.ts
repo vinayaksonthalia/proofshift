@@ -196,3 +196,12 @@ test("permits only explicitly pinned models on the scoped free Groq plan", () =>
     assert.doesNotThrow(() => assertFreeRoute({ provider: "groq", model, apiKey: sentinel }));
   assert.throws(() => assertFreeRoute({ provider: "groq", model: "unknown-model", apiKey: sentinel }));
 });
+
+test("uses the separate GPT-OSS 20B worker quota only after Qwen provider failure", () => {
+  const fallback = { provider: "groq" as const, model: "openai/gpt-oss-20b", apiKey: sentinel };
+  const primary = { provider: "groq" as const, model: "qwen/qwen3.8-27b", apiKey: sentinel, fallback };
+  assert.equal(workerRouteForAttempt(primary), primary);
+  assert.equal(workerRouteForAttempt(primary, { status: "failed", durationMs: 0, reason: "assertion_policy_rejected" }), primary);
+  assert.equal(workerRouteForAttempt(primary, { status: "failed", durationMs: 0, reason: "provider_unavailable" }), fallback);
+  assert.throws(() => workerRouteForAttempt({ ...primary, fallback: { ...fallback, model: primary.model } }, { status: "failed", durationMs: 0, reason: "provider_unavailable" }));
+});
