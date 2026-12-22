@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { renderCampaignReport } from './report.ts';
-import { atomicWrite, digest, lockRun, type Checkpoint, type Outcome } from './workflow-store.ts';
+import { atomicWrite, digest, isProviderLimit, lockRun, type Checkpoint, type Outcome } from './workflow-store.ts';
 
 export interface CampaignCandidate {
   targetId: string;
@@ -45,6 +45,8 @@ export interface CampaignOptions {
   planContext?: string;
   maxRetries?: number;
   retryDelayMs?: number;
+  /** Wait before retrying a provider-limited child. Free quotas refill per minute. */
+  providerDelayMs?: number;
 }
 
 export class CampaignRetryableError extends Error {
@@ -122,7 +124,9 @@ export async function runCampaign(options: CampaignOptions): Promise<CampaignSta
   const candidates = options.candidates.map(identity);
   const maxRetries = options.maxRetries ?? 2;
   const retryDelayMs = options.retryDelayMs ?? 1000;
-  if (!Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 2 ||
+  const providerDelayMs = options.providerDelayMs ?? 60_000;
+  if (!Number.isInteger(providerDelayMs) || providerDelayMs < 0 || providerDelayMs > 60_000 ||
+      !Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 2 ||
       !Number.isInteger(retryDelayMs) || retryDelayMs < 0 || retryDelayMs > 60_000 ||
       candidates.length < 1 || candidates.length > 500 ||
       new Set(candidates.map(candidate => JSON.stringify(candidate))).size !== candidates.length) {
@@ -155,6 +159,9 @@ export async function runCampaign(options: CampaignOptions): Promise<CampaignSta
       save('child_completed', entry);
       return true;
     };
+    const wait = (ms: number) => delay(ms, undefined, { signal }).catch(error => {
+      if (!signal?.aborted) throw error;
+    });
     const retry = (entry: CampaignEntry, reason: string) => {
       if (entry.retries >= maxRetries) {
         entry.status = 'failed';
@@ -174,6 +181,7 @@ export async function runCampaign(options: CampaignOptions): Promise<CampaignSta
         return state;
       }
       save(state.events.length ? 'campaign_resumed' : 'campaign_started');
+      let providerDown = false;
       for (const entry of state.entries) {
         if (signal?.aborted) break;
         if (reconcile(entry, readChild(root, entry)) || entry.status === 'failed') continue;
@@ -181,6 +189,9 @@ export async function runCampaign(options: CampaignOptions): Promise<CampaignSta
 
         const childDir = join(root, entry.directory);
         mkdirSync(childDir, { mode: 0o700, recursive: true });
+        // Counted per pass, so an outage never spends the retries reserved for crashed children.
+        // Once a full wait has not helped, later cases get one try each until one gets through.
+        let providerWaits = 0;
         while (!signal?.aborted) {
           entry.status = 'running';
           entry.attempts++;
@@ -192,8 +203,21 @@ export async function runCampaign(options: CampaignOptions): Promise<CampaignSta
             failure = { transient: error instanceof CampaignRetryableError };
           }
           const child = readChild(root, entry);
+          const providerLimit = !failure && child?.stage !== 'done' && isProviderLimit(child?.reason) ? child.reason : undefined;
+          if (!providerLimit) providerDown = false;
           if (reconcile(entry, child)) break;
+          if (providerLimit && !signal?.aborted && !providerDown && providerWaits < maxRetries) {
+            providerWaits++;
+            entry.status = 'pending';
+            save('child_waiting_for_provider', entry);
+            await wait(providerDelayMs);
+            continue;
+          }
           if (signal?.aborted || (!failure && child)) {
+            if (providerLimit) {
+              entry.reason = providerLimit;
+              providerDown = true;
+            }
             entry.status = 'paused';
             save('child_paused', entry);
             break;
@@ -205,9 +229,7 @@ export async function runCampaign(options: CampaignOptions): Promise<CampaignSta
             break;
           }
           if (!retry(entry, 'child_retry_scheduled')) break;
-          await delay(retryDelayMs, undefined, { signal }).catch(error => {
-            if (!signal?.aborted) throw error;
-          });
+          await wait(retryDelayMs);
         }
       }
       save(signal?.aborted ? 'campaign_paused' : 'campaign_pass_finished');

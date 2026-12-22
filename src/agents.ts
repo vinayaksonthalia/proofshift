@@ -6,6 +6,7 @@ import { agent } from '@future-agi/omega-sdk';
 import { FileMemoryStore } from '@future-agi/omega-memory';
 import { join } from 'node:path';
 import { assertFreeRoute, type TirionRoute } from './worker.ts';
+import { isProviderLimit } from './workflow-store.ts';
 
 type Decision = 'strengthen' | 'accept-tests' | 'accept-refactor' | 'defer';
 type EvidenceSection = 'finding' | 'execution' | 'source';
@@ -70,18 +71,28 @@ class AgentFailure extends Error {
   constructor(reason: Failure) { super(reason); this.reason = reason; }
 }
 
+const streamFailureCodes = ['MODEL_STREAM_INTERRUPTED', 'MODEL_STREAM_STALLED', 'MODEL_STREAM_IDLE'];
+
+/** The connection failed, as opposed to a local programming error. */
+function isTransportFailure(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  return error.name === 'TimeoutError' ||
+    (error instanceof TypeError && ['fetch failed', 'terminated'].includes(error.message)) ||
+    ('code' in error && streamFailureCodes.includes(String(error.code)));
+}
+
 function failureReason(error: unknown, aborted: boolean): Failure {
   if (aborted) return 'agent_cancelled';
   if (error instanceof AgentFailure) return error.reason;
   const status = modelErrorHttpStatus(error);
   if (status === 429) return 'provider_rate_limited';
-  if ([408, 409, 500, 502, 503, 504, 529].includes(status ?? 0)) return 'provider_unavailable';
+  if (status !== undefined && (status >= 500 || [408, 409, 498].includes(status))) return 'provider_unavailable';
   if (status === 401 || status === 403) return 'provider_authentication_failed';
   if (status !== undefined) return 'provider_request_rejected';
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
   if (code === 'OMEGA_FINAL_RESPONSE_REQUIRED' || code === 'OMEGA_TURN_LIMIT') return 'provider_response_incomplete';
   if (code === 'OMEGA_CONTEXT_WINDOW_EXCEEDED') return 'provider_context_limit';
-  return 'agent_runtime_failed';
+  return isTransportFailure(error) ? 'provider_unavailable' : 'agent_runtime_failed';
 }
 
 function encode(value: unknown) {
@@ -123,7 +134,8 @@ export async function runEngineer(options: EngineerOptions): Promise<AgentReceip
   const fallback = selectedRoute.fallback;
   if (fallback) {
     assertFreeRoute(fallback);
-    if (!fallback.model.endsWith(':free')) throw new Error('Fallback model must be explicitly free');
+    // assertFreeRoute already limits Groq to the free allowlist; each model there has its own quota.
+    if (fallback.provider !== 'groq' && !fallback.model.endsWith(':free')) throw new Error('Fallback model must be explicitly free');
   }
 
   const steps: StepReceipt[] = [];
@@ -268,7 +280,10 @@ export async function runEngineer(options: EngineerOptions): Promise<AgentReceip
     Object.assign(receipt, { runId: step.runId, traceId: step.traceId, sessionId: step.sessionId,
       recalledMemoryCount: step.recalledMemoryCount });
   } catch (error) {
-    receipt.reason = failureReason(error, signal?.aborted === true);
+    const failure = failureReason(error, signal?.aborted === true);
+    // A broken backup must not turn the primary's outage into a verdict. Its own failure stays in steps.
+    const keepsOwnReason = failure === 'agent_cancelled' || failure === 'unexpected_provider_cost' || isProviderLimit(failure);
+    receipt.reason = receipt.fallbackFrom && !keepsOwnReason ? receipt.fallbackFrom.reason : failure;
     receipt.failure = receipt.reason;
   }
   // Retain per-step identities and usage even when the decision request fails.

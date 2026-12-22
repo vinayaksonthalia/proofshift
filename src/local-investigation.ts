@@ -10,7 +10,7 @@ import { verifyMutation, type MutationEvidence, type MutationTarget } from './mu
 import { workerRouteForAttempt, type TirionRoute } from './worker.ts';
 import { dateChallengerContext, runDateChallenger } from './workflow-date.ts';
 import { investigatorSource, summarizeMutation } from './agent-evidence.ts';
-import { capturePatch, digest, openRun, runGit, withScratch } from './workflow-store.ts';
+import { capturePatch, digest, isProviderLimit, openRun, runGit, withScratch } from './workflow-store.ts';
 
 export type LocalFinding = {
   engine: 'SonarJS ESLint';
@@ -74,6 +74,11 @@ export async function runLocalInvestigation({
     state.outcome = 'deferred';
     run.save('done', 'local_audit_completed');
   };
+  const pauseForProvider = (reason: string) => {
+    state.reason = reason;
+    run.save(state.stage, 'provider_limit_paused');
+    return state;
+  };
   try {
     while (state.stage !== 'done' && !signal.aborted) {
       switch (state.stage) {
@@ -103,9 +108,12 @@ export async function runLocalInvestigation({
             evidenceSections: { finding: localFinding, execution: summarizeMutation(state.survivor), source: { source, contract } },
           });
           if (signal.aborted) break;
+          if (isProviderLimit(state.investigator.failure)) return pauseForProvider(state.investigator.failure);
           if (state.survivor?.verdict !== 'survived') defer('Mutation did not pass the unchanged suite.');
-          else if (state.investigator.decision === 'strengthen') run.save('challenge', 'local_investigator_delegated');
-          else defer(state.investigator.reason);
+          else if (state.investigator.decision === 'strengthen') {
+            delete state.reason;
+            run.save('challenge', 'local_investigator_delegated');
+          } else defer(state.investigator.reason);
           break;
         }
         case 'challenge': {
@@ -203,6 +211,7 @@ export async function runLocalInvestigation({
               scope: 'Review local test strength and evidence. Cloud acceptance is tracked separately.' },
           });
           if (signal.aborted) break;
+          if (isProviderLimit(state.verifier.failure)) return pauseForProvider(state.verifier.failure);
           defer(state.verifier.decision === 'accept-tests'
             ? 'Independent agent accepted local test evidence; Cloud acceptance is pending.'
             : state.verifier.reason);
