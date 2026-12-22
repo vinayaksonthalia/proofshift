@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openRun, digest } from "../src/workflow-store.ts";
+import { openRun, digest, runGit } from "../src/workflow-store.ts";
 
 const identity = { targetId: "ms", revision: "a".repeat(40), candidateId: "drop-yrs", issueKey: "issue", sonarBranch: "main", configHash: "cfg" };
 
@@ -49,4 +49,18 @@ test("recovers a stale process lock and preserves the durable checkpoint", conte
   } finally {
     resumed.close();
   }
+});
+
+test("runGit rejects empty, null-byte, non-directory, and out-of-root paths", context => {
+  const dir = mkdtempSync(join(tmpdir(), "falsegreen-rungit-"));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "not-a-dir");
+  writeFileSync(file, "x");
+  const escapedLink = join(dir, "etc-link");
+  symlinkSync("/etc", escapedLink);
+  assert.throws(() => runGit("", ["status"]), /Invalid Git working directory/);
+  assert.throws(() => runGit("bad\0path", ["status"]), /Invalid Git working directory/);
+  assert.throws(() => runGit("/etc", ["status"]), /escapes allowed roots/);
+  assert.throws(() => runGit(escapedLink, ["status"]), /escapes allowed roots/);
+  assert.throws(() => runGit(file, ["status"]), /Invalid Git working directory/);
 });
