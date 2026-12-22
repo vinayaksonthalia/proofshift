@@ -113,7 +113,7 @@ function dateFnsArgHint(apis: readonly CalendarApi[]): string {
     shapes.push('({ start, end }, options?)');
   }
   if (apis.includes('getOverlappingDaysInIntervals')) shapes.push('(intervalA, intervalB)');
-  if (apis.includes('milliseconds')) shapes.push('milliseconds(durationObject)');
+  if (apis.includes('milliseconds')) shapes.push('milliseconds(durationObject) (evaluates totalDays*24*60*60 then *1000 via IEEE-754 before Math.trunc)');
   return 'Date args: epoch ms integer or explicit-offset ISO string. Signatures: ' + shapes.join('; ') + '.';
 }
 

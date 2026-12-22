@@ -30,3 +30,11 @@ test('datefns-tz-audit CLI prints usage on --help', () => {
   assert.match(out, /--exclude-ledger/);
   assert.match(out, /--screen-only/);
 });
+
+test('tzOffset contract assertions include positive historical LMT offsets with seconds precision', () => {
+  const assertions = tzContractAssertions('tzOffset');
+  assert.ok(assertions.some(s => s.includes('"Asia/Shanghai"') && s.includes('1900-01-01T00:00:00Z')));
+  assert.ok(assertions.some(s => s.includes('"Europe/Paris"') && s.includes('1900-01-01T00:00:00Z')));
+  assert.ok(assertions.some(s => s.includes('"Asia/Tokyo"') && s.includes('1880-01-01T00:00:00Z')));
+  assert.ok(assertions.some(s => s.includes('"Asia/Manila"') && s.includes('1890-01-01T00:00:00Z')));
+});

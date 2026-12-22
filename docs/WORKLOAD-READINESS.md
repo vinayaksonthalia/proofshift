@@ -139,3 +139,27 @@ Using live Groq limits confirmed by `worker-diag` (`100 RPD`, `8,000 TPM`, `~200
   1. **Local Ollama `gemma4:12b-mlx`** (`127.0.0.1:11434`, zero RPD/TPD cap, strictly excluding `:cloud` tags) verified for Tirion `ask`-mode quality/latency by `worker-diag`.
   2. **Substantive verification & screening work** inside the campaign (e.g., screening the new `@date-fns/tz` / `@date-fns/utc` / `pkgs/core` corpus + running 378 configured Node TZ + 60 Chromium quarterly offset profile verifications per accepted/survived candidate).
 - Do not inflate runtime with sleeps or retry any of the 67 exhausted candidates.
+
+## 5. Subsequent Verified Updates (Post-Snapshot)
+
+### Fresh witnessed survivors ready for end-to-end validation
+
+- **`milliseconds-44-8dded97106`** (`pkgs/core/src/milliseconds/index.ts:44`, `if (years)` → `if (years > 0)`): fixed IEEE-754 multiplication order (`totalDays * 24 * 60 * 60` then `* 1000` before `Math.trunc`) in `src/datefns-followup-probes.ts`; isolated `--screen-only` recheck flipped cleanly to **`status: "witnesses"`** (`probeKills: 3`, `nativeTotal: 3167`, `nativeFailed: 0`, witness `{ "years": -1 }` → `-31556951999`, holdout `{ "years": -2 }` → `-63113903999`).
+- **`tzoffset-59-742098413a`** (`pkgs/tz/src/tzOffset/index.ts:59`, `hours * 60 + minutes + seconds` → `hours * 60 + minutes - seconds`): added 4 independent historical LMT seconds-precision assertions (`Asia/Shanghai` 1900, `Europe/Paris` 1900, `Asia/Tokyo` 1880, `Asia/Manila` 1890); isolated recheck flipped cleanly to **`status: "witnesses"`** with distinct holdout.
+- **`tzoffset-58-6f24321b88`** (`hours * 60 + minutes > 0` → `>= 0`): honestly reported as `no-distinct-witness` (equivalent unless a zone has exact `GMT+00:00:SS` with non-zero seconds).
+- **`pkgs/tz` full `tzOffset` + `tzScan` screen (15 candidates, `187,250 ms`):** 11 `native-killed`, 2 `native-error` (loop-progression `+1 → -1` timeout), 2 `no-distinct-witness` before LMT fix (`tzoffset-59` now witnessed).
+
+### Empirical $0 routing benchmark (`worker-diag` #24, #42)
+
+- **Groq free tier (`100 RPD`, `8,000 TPM` per model):**
+  - `qwen/qwen3.8-27b`: `--reasoning-effort off` triggers `incomplete/recovery_exhausted` (`outTok: 1`); switching to `--reasoning-effort low` succeeds cleanly (`exitCode: 0`).
+  - `openai/gpt-oss-20b`: `exitCode: 0`, `1.4s`, matched `effective_model`.
+  - `openai/gpt-oss-120b`: `exitCode: 0`, `1.5s`, matched `effective_model`, valid 4-key JSON shape.
+- **Local Ollama `gemma4:12b-mlx` (`127.0.0.1:11434`, `TIRION_OFFLINE=1`, strictly no `:cloud` tags):** warm Tirion `ask`-mode test (`4,334` inTok + `326` outTok, `12.3 tok/s`) timed out at `240s` (`exitCode: 143`) — keep for compact Omega investigator/verifier decisions, not as a drop-in Tirion ask worker.
+- **OpenRouter `$0` `:free` probes:** `google/gemma-4-31b-it:free`, `google/gemma-4-26b-a4b-it:free`, `z-ai/glm-5.3:free`, and `prime-intellect/intellect-4:free` hit `429`/capacity throttling; `nvidia/nemotron-3.5-lightning:free` and `recursive/flint-v1.1:free` were unthrottled but hit `incomplete`/timeout under `--max-output-tokens 2048` and `--reasoning-effort low` (not added to allowlist).
+
+### `datefns-followup-aggregate` snapshot & 6h+ campaign design
+
+- At latest read-only check (#50): **66/73 done**, 1 running (`set-60-3578d12316`), 6 pending (`set-60-8294586bcc`, `set-61-4365d2fbca`, `set-62-5f1732e351`, `set-63-7fd6dc1fe2`, `parse-147-eca90cd027`, `parse-148-22035b0561`) — all excluded alongside the 67 exhausted + 7 prior IDs in `canary-exclude-ledger.json`.
+- **Recommended 6h+ campaign pattern:** screen packs once via `--screen-only --run <dir>`, launch **one** combined run with multiple `--include-screen <dir>` flags + `--exclude-ledger <json>` + ordered free multi-fallback chain (`authorizedFallbackChain()`, stopping cleanly on `all_routes_unavailable`), and track honest single-run elapsed time with zero sleeps or history concatenation.
+
