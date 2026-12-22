@@ -37,7 +37,7 @@ export type TirionRoute = {
   provider: "ollama" | "groq" | "openrouter";
   model: string;
   apiKey?: string;
-  fallback?: { provider: "openrouter"; model: string; apiKey?: string };
+  fallback?: { provider: "openrouter" | "groq"; model: string; apiKey?: string };
 };
 
 export interface TirionOptions {
@@ -85,7 +85,10 @@ export function workerRouteForAttempt(route: TirionRoute, previous?: TirionRecei
   if (route.fallback && previous &&
       (previous.reason === "provider_unavailable" || previous.provider === route.fallback.provider && previous.model === route.fallback.model)) {
     assertFreeRoute(route.fallback);
-    if (!route.fallback.model.endsWith(":free")) throw new Error("Fallback model must be explicitly free");
+    const groqFallback = route.provider === "groq" && route.model === "qwen/qwen3.8-27b" &&
+      route.fallback.provider === "groq" && route.fallback.model === "openai/gpt-oss-20b";
+    const freeRouterFallback = route.fallback.provider === "openrouter" && route.fallback.model.endsWith(":free");
+    if (!groqFallback && !freeRouterFallback) throw new Error("Fallback model must be explicitly free and authorized");
     return route.fallback;
   }
   return route;
