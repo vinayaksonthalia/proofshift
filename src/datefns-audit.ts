@@ -6,6 +6,7 @@ import { runCampaign } from './campaign.ts';
 import { configureTirionHome, route } from './cli-config.ts';
 import { dateFnsZones, planDateFns, type DateFnsPack } from './datefns-plan.ts';
 import { dateFnsBrowserPreflight, dateFnsBrowserZones, dateFnsVerification } from './datefns-matrix.ts';
+import { dateFnsOffsetProfiles, profileTimes } from './datefns-offset-profiles.ts';
 import { runLocalInvestigation, type LocalInvestigationItem } from './local-investigation.ts';
 import { atomicWrite, digest } from './workflow-store.ts';
 
@@ -36,11 +37,12 @@ async function main() {
     extended: { type: 'boolean' }, variants: { type: 'boolean' }, 'month-days': { type: 'boolean' },
     calendar: { type: 'boolean' }, tokens: { type: 'boolean' },
     browser: { type: 'boolean' }, 'browser-preflight': { type: 'boolean' },
+    'browser-offset-profiles': { type: 'boolean' },
     'retry-probe-errors': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log('Usage: node --env-file-if-exists=.env src/datefns-audit.ts --repo <pinned date-fns clone> --tools <ESLint/SonarJS directory> --pnpm <absolute executable> [--extended | --variants | --month-days | --calendar | --tokens] [--list | --run <private directory> [--only <candidate ID>] [--exclude <candidate ID>] [--discover | --screen-only | --include-screen <completed screening directory> | --browser-preflight] [--browser]]');
+    console.log('Usage: node --env-file-if-exists=.env src/datefns-audit.ts --repo <pinned date-fns clone> --tools <ESLint/SonarJS directory> --pnpm <absolute executable> [--extended | --variants | --month-days | --calendar | --tokens] [--list | --run <private directory> [--only <candidate ID>] [--exclude <candidate ID>] [--discover | --screen-only | --include-screen <completed screening directory> | --browser-preflight] [--browser | --browser-offset-profiles]]');
   } else {
     let home: string | undefined;
     try {
@@ -80,10 +82,30 @@ async function main() {
         const directory = resolve(values.run);
         mkdirSync(directory, { recursive: true, mode: 0o700 });
         if (!lstatSync(directory).isDirectory()) throw new Error('Invalid run directory');
+        const profiles = values['browser-offset-profiles'] ?
+          dateFnsOffsetProfiles(dateFnsZones(repositoryPath), dateFnsBrowserZones) : undefined;
+        if (profiles) {
+          const metadata = JSON.stringify({
+            configuredNodeZones: dateFnsZones(repositoryPath).length,
+            configuredNodeZoneNote: 'The pinned official Node timezone names are configured environments; fixed UTC names may be ignored by a host.',
+            profileInstants: profileTimes.map(time => new Date(time).toISOString()),
+            effectiveBrowserProfiles: profiles.zones.length,
+            unsupportedBrowserProfiles: profiles.profiles.filter(profile => !profile.representative),
+            profiles: profiles.profiles,
+          }, null, 2) + '\n';
+          const metadataFile = 'datefns-chromium-offset-profiles.json';
+          const info = lstatSync(join(directory, metadataFile), { throwIfNoEntry: false });
+          if (info && (!info.isFile() || info.size > 100_000 || readFileSync(join(directory, metadataFile), 'utf8') !== metadata)) {
+            throw new Error('Chromium offset profile metadata mismatch');
+          }
+          if (!info) atomicWrite(directory, metadataFile, metadata);
+          console.log('Configured Node timezone names ' + dateFnsZones(repositoryPath).length +
+            ', Chromium selectable profiles ' + profiles.zones.length + ' of ' + profiles.profiles.length + '.');
+        }
         if (values['browser-preflight']) {
-          const result = await dateFnsBrowserPreflight({ repositoryPath, target: selected[0].target }, directory, signal.signal);
+          const result = await dateFnsBrowserPreflight({ repositoryPath, target: selected[0].target }, directory, signal.signal, profiles);
           console.log('Chromium timezone preflight ' + result.results.filter(suite => suite.status === 'passed').length +
-            ' of ' + dateFnsBrowserZones.length + ' passed.');
+            ' of ' + (profiles?.zones ?? dateFnsBrowserZones).length + ' passed.');
           if (!result.passed) process.exitCode = 1;
           return;
         }
@@ -138,13 +160,13 @@ async function main() {
         configureTirionHome(home, worker);
         const agents = { investigator, worker, tirionHome: home, executable };
         const zones = dateFnsZones(repositoryPath);
-        const browserZones = values.browser ? dateFnsBrowserZones : undefined;
-        const verify = dateFnsVerification(zones, browserZones);
+        const browserZones = profiles?.zones ?? (values.browser ? dateFnsBrowserZones : undefined);
+        const verify = dateFnsVerification(zones, browserZones, profiles);
         const byId = new Map(investigations.map(item => [item.candidate.candidateId, item]));
         const state = await runCampaign({
           directory, candidates: investigations.map(item => item.candidate), signal: signal.signal,
           planContext: digest(JSON.stringify({
-            investigations, zones, browserZones, investigator: [investigator.provider, investigator.model],
+            investigations, zones, browserZones, profiles, investigator: [investigator.provider, investigator.model],
             worker: [worker.provider, worker.model],
           })),
           resolveTarget: candidate => byId.get(candidate.candidateId)?.target,

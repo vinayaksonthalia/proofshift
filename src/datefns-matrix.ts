@@ -7,6 +7,7 @@ import { verificationEnv } from './verification-runtime.ts';
 import { vitestReporterSource } from './vitest-reporter.ts';
 import { atomicWrite, digest, runGit, withScratch } from './workflow-store.ts';
 import { runDateFnsProcess } from './datefns-process.ts';
+import { profileTimes, type DateFnsOffsetProfiles } from './datefns-offset-profiles.ts';
 
 type ZoneResult = {
   zone: string;
@@ -30,7 +31,7 @@ export const dateFnsBrowserZones = [
   'Asia/Tehran', 'Australia/Lord_Howe', 'Pacific/Chatham', 'Pacific/Apia',
 ] as const;
 
-function installBrowserEnvironment(cwd: string) {
+function installBrowserEnvironment(cwd: string, verifyProfile: boolean) {
   const core = join(cwd, 'pkgs/core');
   const config = join(core, 'vitest.config.ts');
   const lines = readFileSync(config, 'utf8').split('\n');
@@ -59,6 +60,8 @@ it(${JSON.stringify(browserSentinelTitle)}, () => {
   expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(
     new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone,
   );
+  ${verifyProfile ? `const offsets = ${JSON.stringify(profileTimes)}.map(time => -new Date(time).getTimezoneOffset() || 0);
+  expect(offsets).toEqual(JSON.parse(import.meta.env.VITE_FALSEGREEN_BROWSER_OFFSETS));` : ''}
 });
 `);
 }
@@ -93,7 +96,8 @@ async function install(cwd: string, target: MutationTarget, signal: AbortSignal)
   if (!signal.aborted && result.exitCode !== 0) throw new Error('Offline date-fns dependency installation failed');
 }
 
-async function runZone(cwd: string, zone: string, index: number, signal: AbortSignal, focus?: Focus, browser = false): Promise<ZoneResult> {
+async function runZone(cwd: string, zone: string, index: number, signal: AbortSignal, focus?: Focus,
+  browser = false, profileOffsets?: readonly number[]): Promise<ZoneResult> {
   const report = join(dirname(cwd), 'report-' + index + '.json');
   const reporter = join(dirname(cwd), 'reporter-' + index + '.mjs');
   writeFileSync(reporter, vitestReporterSource(report), { mode: 0o600 });
@@ -108,6 +112,7 @@ async function runZone(cwd: string, zone: string, index: number, signal: AbortSi
       '--reporter=' + reporter, ...focusedArguments(focus, browser)],
     join(cwd, 'pkgs/core'), { ...verificationEnv, TZ: zone, VITEST_MAX_WORKERS: '1',
       ...(browser ? { VITE_FALSEGREEN_BROWSER_ZONE: zone, PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' } : {}),
+      ...(profileOffsets ? { VITE_FALSEGREEN_BROWSER_OFFSETS: JSON.stringify(profileOffsets) } : {}),
     }, signal, browser ? 300_000 : 90_000);
     result.exitCode = exitCode;
     const info = lstatSync(report, { throwIfNoEntry: false });
@@ -167,20 +172,24 @@ async function matrix(options: {
   baseline?: MatrixReceipt;
   focus?: Focus;
   browser?: boolean;
+  profiles?: DateFnsOffsetProfiles;
+  collectAll?: boolean;
   signal: AbortSignal;
 }): Promise<MatrixReceipt> {
-  const { repositoryPath, target, zones, directory, baseline, focus, browser = false, signal } = options;
+  const { repositoryPath, target, zones, directory, baseline, focus, browser = false, profiles, collectAll = false, signal } = options;
   const identity = digest(JSON.stringify({
     revision: target.revision, zones, node: process.version,
     mutation: baseline ? target.mutation : null, baselineId: baseline?.identity,
-    focus, browser: browser ? { project: browserProject, platform: process.platform, arch: process.arch, contract: 1 } : undefined,
+    focus, browser: browser ? { project: browserProject, platform: process.platform, arch: process.arch, contract: 1,
+      profiles: profiles ? { times: profileTimes, selection: profiles } : undefined,
+    } : undefined,
   }));
-  const prefix = browser ? 'datefns-chromium-' : 'datefns-';
+  const prefix = browser ? profiles ? 'datefns-chromium-profiles-' : 'datefns-chromium-' : 'datefns-';
   const file = focus ? prefix + (baseline ? 'challenged-' : 'pristine-') + identity + '.json' :
     prefix + (baseline ? 'matrix.json' : 'baseline.json');
   const expectedStatus = focus && baseline ? 'assertion-failure' : 'passed';
   const receipt = loadMatrix(directory, file, identity, zones);
-  if (receipt.results.length === zones.length || receipt.results.some(result => result.status !== expectedStatus) || signal.aborted) {
+  if (receipt.results.length === zones.length || (!collectAll && receipt.results.some(result => result.status !== expectedStatus)) || signal.aborted) {
     return receipt;
   }
   const completed = new Set(receipt.results.map(item => item.zone));
@@ -188,7 +197,7 @@ async function matrix(options: {
   await withScratch(repositoryPath, target.revision, async cwd => {
     await install(cwd, target, signal);
     if (signal.aborted) return;
-    if (browser) installBrowserEnvironment(cwd);
+    if (browser) installBrowserEnvironment(cwd, Boolean(profiles));
     if (focus) runGit(cwd, ['apply', '--recount', '-'], focus.patch);
     if (baseline) {
       const { path, sourceSha256, before, after, line } = target.mutation;
@@ -200,16 +209,19 @@ async function matrix(options: {
       writeFileSync(sourceFile, source.slice(0, offset) + after + source.slice(offset + before.length));
     }
     const baselineByZone = new Map(baseline?.results.map(result => [result.zone, result]));
+    const offsetsByZone = new Map(profiles?.profiles.flatMap(profile =>
+      profile.representative ? [[profile.representative, profile.offsets] as const] : [],
+    ));
     let next = 0;
     let stopped = false;
     const workers = Array.from({ length: Math.min(browser ? 1 : 6, availableParallelism(), pending.length) }, async () => {
       while (!signal.aborted && !stopped && next < pending.length) {
         const zone = pending[next++];
-        const result = await runZone(cwd, zone, zones.indexOf(zone), signal, focus, browser);
+        const result = await runZone(cwd, zone, zones.indexOf(zone), signal, focus, browser, offsetsByZone.get(zone));
         if (signal.aborted) return;
         const original = baselineByZone.get(zone);
         if (baseline && (!original || result.testsSha256 !== original.testsSha256)) result.status = 'error';
-        if (result.status !== expectedStatus) stopped = true;
+        if (result.status !== expectedStatus && !collectAll) stopped = true;
         receipt.results.push(result);
         atomicWrite(directory, file, JSON.stringify(receipt, null, 2) + '\n');
       }
@@ -224,17 +236,26 @@ function complete(receipt: MatrixReceipt, zones: readonly string[], status: Suit
 }
 
 export async function dateFnsBrowserPreflight(request: { repositoryPath: string; target: MutationTarget },
-  directory: string, signal: AbortSignal) {
-  const receipt = await matrix({ ...request, zones: dateFnsBrowserZones, directory, signal, browser: true });
-  return { passed: complete(receipt, dateFnsBrowserZones, 'passed'), results: receipt.results.map(result => suite(result, undefined, true)) };
+  directory: string, signal: AbortSignal, profiles?: DateFnsOffsetProfiles) {
+  const zones = profiles?.zones ?? dateFnsBrowserZones;
+  validateBrowserZones(zones, profiles);
+  const receipt = await matrix({ ...request, zones, directory, signal, browser: true, profiles, collectAll: Boolean(profiles) });
+  return { passed: complete(receipt, zones, 'passed'), results: receipt.results.map(result => suite(result, undefined, true)) };
 }
 
-export function dateFnsVerification(zones: readonly string[], browserZones: readonly string[] = []): LocalVerification {
-  if (!zones.length || new Set(zones).size !== zones.length) throw new Error('Invalid date-fns timezone matrix');
-  if (new Set(browserZones).size !== browserZones.length ||
-      browserZones.some(zone => !(dateFnsBrowserZones as readonly string[]).includes(zone))) {
+function validateBrowserZones(browserZones: readonly string[], profiles?: DateFnsOffsetProfiles) {
+  const selected = profiles?.profiles.flatMap(profile => profile.representative ? [profile.representative] : []);
+  if (new Set(browserZones).size !== browserZones.length || (profiles ?
+      JSON.stringify(browserZones) !== JSON.stringify(selected) || JSON.stringify(browserZones) !== JSON.stringify(profiles.zones) :
+      browserZones.some(zone => !(dateFnsBrowserZones as readonly string[]).includes(zone)))) {
     throw new Error('Invalid date-fns browser timezone selection');
   }
+}
+
+export function dateFnsVerification(zones: readonly string[], browserZones: readonly string[] = [],
+  profiles?: DateFnsOffsetProfiles): LocalVerification {
+  if (!zones.length || new Set(zones).size !== zones.length) throw new Error('Invalid date-fns timezone matrix');
+  validateBrowserZones(browserZones, profiles);
   return async (request, context) => {
     if (context.phase !== 'survivor') {
       const evidence = await verifyMutation(request);
@@ -257,7 +278,7 @@ export function dateFnsVerification(zones: readonly string[], browserZones: read
         }
       }
       if (browserZones.length) {
-        const browserRequest = { ...request, zones: browserZones, directory: context.runDir, focus, signal: context.signal, browser: true };
+        const browserRequest = { ...request, zones: browserZones, directory: context.runDir, focus, signal: context.signal, browser: true, profiles };
         const original = await matrix(browserRequest);
         evidence.phaseResults.restored!.push(...original.results.map(result => suite(result, focus, true)));
         if (!complete(original, browserZones, 'passed')) {
@@ -301,7 +322,7 @@ export function dateFnsVerification(zones: readonly string[], browserZones: read
       return { ...evidence, verdict: 'blocked', reason: 'Mutation failed or did not complete the official timezone matrix' };
     }
     if (browserZones.length) {
-      const browserRequest = { ...request, zones: browserZones, signal: context.signal, browser: true };
+      const browserRequest = { ...request, zones: browserZones, signal: context.signal, browser: true, profiles };
       const original = await matrix({ ...browserRequest, directory: dirname(context.runDir) });
       evidence.phaseResults.baseline!.push(...original.results.map(result => suite(result, undefined, true)));
       if (!complete(original, browserZones, 'passed')) {

@@ -8,6 +8,7 @@ import { dateFnsVerification } from '../src/datefns-matrix.ts';
 import { dateFnsCaseKey } from '../src/datefns-probes.ts';
 import { calendarContractAssertions, tokenContractAssertions } from '../src/datefns-followup-probes.ts';
 import { runDateFnsProcess } from '../src/datefns-process.ts';
+import { dateFnsOffsetProfiles, profileTimes } from '../src/datefns-offset-profiles.ts';
 import { digest, runGit } from '../src/workflow-store.ts';
 
 const testPath = 'pkgs/core/src/example/test.ts';
@@ -15,6 +16,19 @@ const mutationPath = 'pkgs/core/src/example/index.ts';
 const runnerPath = 'pkgs/core/node_modules/vitest/vitest.mjs';
 const challengerTestName = 'accepts [a+b] (boundary)';
 const before = 'export const includes = offset => offset >= 2;\n';
+
+test('quarterly offset profiles prioritize existing IANA representatives and record unsupported fixed offsets', () => {
+  const zones = ['UTC', 'Africa/Monrovia', 'America/New_York', 'America/Detroit',
+    'Asia/Kathmandu', 'UTC+05:45', 'UTC-12:00', 'UTC-04:30'];
+  const selected = dateFnsOffsetProfiles(zones, ['America/Detroit', 'UTC']);
+  assert.deepEqual(selected.zones, ['America/Detroit', 'UTC', 'Asia/Kathmandu', 'Etc/GMT+12']);
+  assert.deepEqual(selected.profiles.map(profile => profile.offsets), [
+    [-300, -240, -240, -240], [0, 0, 0, 0], [345, 345, 345, 345],
+    [-720, -720, -720, -720], [-270, -270, -270, -270],
+  ]);
+  assert.equal(selected.profiles.at(-1)?.representative, null);
+  assert.deepEqual(selected.profiles.flatMap(profile => profile.members).toSorted(), zones.toSorted());
+});
 
 test('aborting a verification process stops its descendant workers', async t => {
   const root = mkdtempSync(join(tmpdir(), 'proofshift-datefns-process-'));
@@ -115,7 +129,9 @@ if (browser) {
   const name = 'falsegreen verifies browser timezone';
   const selected = !pattern || new RegExp(pattern.slice('--testNamePattern='.length)).test(name);
   const valid = selected && sentinel.includes(name) && config.includes('timezoneId') &&
-    process.env.VITE_FALSEGREEN_BROWSER_ZONE === process.env.TZ;
+    process.env.VITE_FALSEGREEN_BROWSER_ZONE === process.env.TZ &&
+    (!sentinel.includes('VITE_FALSEGREEN_BROWSER_OFFSETS') ||
+      process.env.VITE_FALSEGREEN_BROWSER_OFFSETS === JSON.stringify(${JSON.stringify(profileTimes)}.map(time => -new Date(time).getTimezoneOffset() || 0)));
   modules.push({
     relativeModuleId: 'src/falsegreen-browser-environment/test.ts', state: () => valid ? 'passed' : 'skipped', errors: () => [],
     children: { allSuites: () => [], allTests: () => [{ name, fullName: name,
@@ -177,5 +193,10 @@ process.exitCode = Number(state === 'failed');
   const browserRejected = await browserVerify({ ...request, challengerPatch: patchFor('browserFails') }, { ...context, phase: 'holdout' });
   assert.equal(browserRejected.verdict, 'blocked');
   assert.equal(browserRejected.phaseResults.restored?.find(suite => suite.name === 'chromium-timezone-Pacific/Apia')?.status, 'assertion-failure');
+  const profiles = dateFnsOffsetProfiles(['UTC', 'Pacific/Apia', 'UTC-04:30'], ['Pacific/Apia', 'UTC']);
+  const profileVerify = dateFnsVerification(['UTC', 'Pacific/Apia'], profiles.zones, profiles);
+  assert.equal((await profileVerify(request, { ...context, phase: 'replay' })).verdict, 'killed');
+  assert.ok(readdirSync(runDir).some(file => file.startsWith('datefns-chromium-profiles-pristine-')));
+  assert.ok(readdirSync(runDir).some(file => file.startsWith('datefns-chromium-pristine-')));
   assert.equal(git(['status', '--porcelain']), '');
 });
