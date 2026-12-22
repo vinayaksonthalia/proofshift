@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { configureTirionHome } from '../src/cli-config.ts';
+import { configureTirionHome, route } from '../src/cli-config.ts';
 
 test('configureTirionHome pins profile and fallback model to selected route and includes cross-provider auth', t => {
   const home = mkdtempSync(join(tmpdir(), 'falsegreen-cli-config-test-'));
@@ -32,4 +32,44 @@ test('configureTirionHome pins profile and fallback model to selected route and 
   assert.match(fallbackToml, /base_model = "openai\/gpt-oss-20b"/);
   assert.match(fallbackToml, /ask = "falsegreen"/);
   assert.ok(!fallbackToml.includes('google/gemma-4-31b-it:free'));
+});
+
+test('route parses comma-separated free Groq worker fallbacks and rejects self/duplicates/unlisted', t => {
+  const keys = [
+    'FALSEGREEN_WORKER_PROVIDER',
+    'FALSEGREEN_WORKER_MODEL',
+    'FALSEGREEN_WORKER_FALLBACK_MODEL',
+    'GROQ_API_KEY',
+  ];
+  const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  t.after(() => {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+
+  process.env.FALSEGREEN_WORKER_PROVIDER = 'groq';
+  process.env.FALSEGREEN_WORKER_MODEL = 'openai/gpt-oss-20b';
+  process.env.GROQ_API_KEY = 'fake-groq-key';
+
+  process.env.FALSEGREEN_WORKER_FALLBACK_MODEL = 'openai/gpt-oss-120b, qwen/qwen3.8-27b';
+  const multi = route('WORKER');
+  assert.equal(multi.model, 'openai/gpt-oss-20b');
+  assert.equal(multi.fallback, undefined);
+  assert.deepEqual(multi.fallbacks?.map(item => [item.provider, item.model]), [
+    ['groq', 'openai/gpt-oss-120b'],
+    ['groq', 'qwen/qwen3.8-27b'],
+  ]);
+
+  // Self-fallback, duplicate, empty segment, and unlisted model must all throw
+  for (const bad of [
+    'openai/gpt-oss-20b',
+    'openai/gpt-oss-120b, openai/gpt-oss-120b',
+    'openai/gpt-oss-120b, ',
+    'paid-unlisted-model',
+  ]) {
+    process.env.FALSEGREEN_WORKER_FALLBACK_MODEL = bad;
+    assert.throws(() => route('WORKER'), `Expected rejection for ${bad}`);
+  }
 });

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { assertFreeRoute, type TirionRoute } from "./worker.ts";
+import { ALLOWED_FREE_GROQ_MODELS, assertFreeRoute, type TirionFallbackRoute, type TirionRoute } from "./worker.ts";
 
 export function route(prefix: "AGENT" | "WORKER"): TirionRoute {
   const provider = process.env[`FALSEGREEN_${prefix}_PROVIDER`] ?? "ollama";
@@ -11,18 +11,36 @@ export function route(prefix: "AGENT" | "WORKER"): TirionRoute {
     apiKey: provider === "groq" ? process.env.GROQ_API_KEY : provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined,
   };
   assertFreeRoute(selected);
-  const fallbackModel = process.env[`FALSEGREEN_${prefix}_FALLBACK_MODEL`];
-  if (fallbackModel) {
-    const groqWorkerFallback = prefix === "WORKER" && provider === "groq" &&
-      selected.model === "qwen/qwen3.8-27b" && fallbackModel === "openai/gpt-oss-20b";
-    const fallback = groqWorkerFallback
-      ? { provider: "groq" as const, model: fallbackModel, apiKey: process.env.GROQ_API_KEY }
-      : { provider: "openrouter" as const, model: fallbackModel, apiKey: process.env.OPENROUTER_API_KEY };
-    if (!groqWorkerFallback && (provider === "openrouter" || !fallbackModel.endsWith(":free"))) {
-      throw new Error("Fallback requires an authorized free model on a separate quota");
+  const rawFallback = process.env[`FALSEGREEN_${prefix}_FALLBACK_MODEL`]?.trim();
+  if (rawFallback) {
+    const models = rawFallback.split(",").map(item => item.trim());
+    if (models.some(item => !item)) {
+      throw new Error("Fallback model list contains an empty entry");
     }
-    assertFreeRoute(fallback);
-    selected.fallback = fallback;
+    if (prefix !== "WORKER" && models.length > 1) {
+      throw new Error("Multiple fallback models are only supported for workers");
+    }
+    const seen = new Set<string>([`${selected.provider}::${selected.model}`]);
+    const chain: TirionFallbackRoute[] = [];
+    for (const model of models) {
+      const groqWorkerFallback = prefix === "WORKER" && provider === "groq" &&
+        (ALLOWED_FREE_GROQ_MODELS as readonly string[]).includes(model);
+      const fallback: TirionFallbackRoute = groqWorkerFallback
+        ? { provider: "groq", model, apiKey: process.env.GROQ_API_KEY }
+        : { provider: "openrouter", model, apiKey: process.env.OPENROUTER_API_KEY };
+      if (!groqWorkerFallback && (provider === "openrouter" || !model.endsWith(":free"))) {
+        throw new Error("Fallback requires an authorized free model on a separate quota");
+      }
+      assertFreeRoute(fallback);
+      const key = `${fallback.provider}::${fallback.model}`;
+      if (seen.has(key)) {
+        throw new Error("Fallback model must be unique and different from the primary route");
+      }
+      seen.add(key);
+      chain.push(fallback);
+    }
+    if (chain.length === 1) selected.fallback = chain[0];
+    else selected.fallbacks = chain;
   }
   return selected;
 }

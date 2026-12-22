@@ -228,7 +228,7 @@ if (val('--build-provider-profile') !== ${JSON.stringify(route.provider)} ||
     val('--build-base-model') !== ${JSON.stringify(route.model)}) process.exit(76);
 if (${JSON.stringify(route.provider)} === 'groq') {
   if (val('--reasoning-effort') !== 'low') process.exit(77);
-  if (${JSON.stringify(proposal)} && val('--max-output-tokens') !== ${JSON.stringify(route.model === "openai/gpt-oss-120b" ? "2300" : "512")}) process.exit(78);
+  if (${JSON.stringify(proposal)} && val('--max-output-tokens') !== ${JSON.stringify(route.model === "openai/gpt-oss-120b" ? "2300" : "1400")}) process.exit(78);
 }
 console.error(${JSON.stringify(stderr)});
 console.log(${JSON.stringify(typeof outcome === "string" ? outcome : JSON.stringify(outcome))});

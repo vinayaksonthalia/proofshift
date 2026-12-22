@@ -79,11 +79,17 @@ export interface TirionOptions {
   requireEffectiveModel?: boolean;
 }
 
+export const ALLOWED_FREE_GROQ_MODELS = [
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "qwen/qwen3.8-27b",
+] as const;
+
 /** Routes are explicitly pinned; the Groq route requires an operator-owned free account. */
 export function assertFreeRoute(route: TirionRoute): void {
   const allowed: Record<string, readonly string[]> = {
     ollama: ["gemma4:12b-mlx"],
-    groq: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+    groq: ALLOWED_FREE_GROQ_MODELS,
     openrouter: [
       "openrouter/free",
       "z-ai/glm-5.3:free",
@@ -121,8 +127,9 @@ function authorizedFallbackChain(route: TirionRoute): TirionFallbackRoute[] {
     if (seen.has(key)) {
       throw new Error("Fallback model must be unique and different from the primary route");
     }
-    const groqFallback = route.provider === "groq" && route.model === "qwen/qwen3.8-27b" &&
-      candidate.provider === "groq" && candidate.model === "openai/gpt-oss-20b";
+    const groqFallback = route.provider === "groq" &&
+      candidate.provider === "groq" &&
+      (ALLOWED_FREE_GROQ_MODELS as readonly string[]).includes(candidate.model);
     const freeRouterFallback = candidate.provider === "openrouter" && candidate.model.endsWith(":free");
     if (!groqFallback && !freeRouterFallback) {
       throw new Error("Fallback model must be explicitly free and authorized");
@@ -628,7 +635,7 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
         "--no-subagents", "--no-memory-auto-save", "--max-model-requests", proposal ? "1" : "6",
         "--instructions-file", instructionsFile,
         "--build-provider-profile", provider, "--build-base-model", model,
-        ...(provider === "groq" ? ["--reasoning-effort", "low", "--max-output-tokens", model === "openai/gpt-oss-120b" ? "2300" : (assertion || sourceLine) ? "512" : "1800"] : []),
+        ...(provider === "groq" ? ["--reasoning-effort", "low", "--max-output-tokens", model === "openai/gpt-oss-120b" ? "2300" : (assertion || sourceLine) ? "1400" : "1800"] : []),
       ],
       cwd: root,
       env,
