@@ -14,6 +14,7 @@ import { runLocalInvestigation, type LocalVerification } from './local-investiga
 import { verifyMutation } from './mutation.ts';
 import { renderCampaignReport } from './report.ts';
 import { verificationEnv } from './verification-runtime.ts';
+import { vitestReporterSource } from './vitest-reporter.ts';
 import { atomicWrite, digest, withScratch } from './workflow-store.ts';
 
 type TzScreenResult = {
@@ -31,22 +32,65 @@ function targetForSource(source: string): DateFnsTzTarget {
   return entry.target;
 }
 
-function appendTestAssertion(source: string, title: string, assertion: string): string {
-  return source + `\nit(${JSON.stringify(title)}, () => { ${assertion} });\n`;
+const probePrefix = 'falsegreen tz probe ';
+
+function appendBatchedAssertions(source: string, assertions: readonly string[]): string {
+  return source + '\n' + assertions.map((statement, index) =>
+    `it(${JSON.stringify(probePrefix + index)}, () => { ${statement} });`).join('\n') + '\n';
 }
 
-async function runTzVitest(cwd: string, testFile: string, signal: AbortSignal): Promise<'passed' | 'failed' | 'error'> {
+async function runTzVitest(cwd: string, testFile: string, signal: AbortSignal, tz = 'UTC'): Promise<'passed' | 'failed' | 'error'> {
   const rel = testFile.replace(/^pkgs\/tz\//, '');
   const result = await runDateFnsProcess(
     process.execPath,
     ['node_modules/vitest/vitest.mjs', 'run', rel],
     join(cwd, 'pkgs/tz'),
-    { ...verificationEnv, TZ: 'UTC', VITEST_MAX_WORKERS: '1' },
+    { ...verificationEnv, TZ: tz, VITEST_MAX_WORKERS: '1' },
     signal,
     60_000,
   );
   if (signal.aborted || result.timedOut || result.exitCode === null) return 'error';
   return result.exitCode === 0 ? 'passed' : 'failed';
+}
+
+async function runTzBatchedProbes(
+  cwd: string,
+  testFile: string,
+  signal: AbortSignal,
+  tz: string,
+): Promise<Map<number, 'passed' | 'failed'> | undefined> {
+  const rel = testFile.replace(/^pkgs\/tz\//, '');
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), 'fg-tz-probe-'));
+  const report = join(dir, 'report.json');
+  const reporter = join(dir, 'reporter.mjs');
+  try {
+    writeFileSync(reporter, vitestReporterSource(report), { mode: 0o600 });
+    await runDateFnsProcess(
+      process.execPath,
+      ['node_modules/vitest/vitest.mjs', 'run', rel, '--reporter=' + reporter, `--testNamePattern=${probePrefix}`],
+      join(cwd, 'pkgs/tz'),
+      { ...verificationEnv, TZ: tz, VITEST_MAX_WORKERS: '1' },
+      signal,
+      90_000,
+    );
+    const info = lstatSync(report, { throwIfNoEntry: false });
+    if (signal.aborted || !info?.isFile() || info.size > 8_000_000) return undefined;
+    const data = JSON.parse(readFileSync(report, 'utf8'));
+    const outcomes = new Map<number, 'passed' | 'failed'>();
+    for (const suite of data.testResults ?? []) {
+      for (const test of suite.assertionResults ?? []) {
+        const title = String(test.title ?? '');
+        if (!title.startsWith(probePrefix)) continue;
+        const idx = Number(title.slice(probePrefix.length));
+        if (Number.isInteger(idx) && (test.status === 'passed' || test.status === 'failed')) {
+          outcomes.set(idx, test.status);
+        }
+      }
+    }
+    return outcomes;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export async function screenDateFnsTz(
@@ -61,6 +105,26 @@ export async function screenDateFnsTz(
     const [executable, ...installArgs] = items[0].target.install;
     const install = await runDateFnsProcess(executable, installArgs, cwd, verificationEnv, signal, 180_000);
     if (signal.aborted || install.exitCode !== 0) throw new Error('Offline @date-fns/tz install failed');
+
+    // Compute pristine batched probe outcomes once per (target, tz) to skip redundant work.
+    const pristineCache = new Map<string, { assertions: string[]; outcomes: Map<number, 'passed' | 'failed'> }>();
+    const getPristine = async (srcPath: string, testPath: string, tz: string) => {
+      const key = `${srcPath}|${tz}`;
+      const cached = pristineCache.get(key);
+      if (cached) return cached;
+      const assertions = tzContractAssertions(targetForSource(srcPath));
+      const testFile = join(cwd, testPath);
+      const origTest = readFileSync(testFile, 'utf8');
+      try {
+        writeFileSync(testFile, appendBatchedAssertions(origTest, assertions));
+        const outcomes = await runTzBatchedProbes(cwd, testPath, signal, tz) ?? new Map<number, 'passed' | 'failed'>();
+        const entry = { assertions, outcomes };
+        pristineCache.set(key, entry);
+        return entry;
+      } finally {
+        writeFileSync(testFile, origTest);
+      }
+    };
 
     for (const item of items) {
       if (signal.aborted) break;
@@ -83,22 +147,28 @@ export async function screenDateFnsTz(
       const heldOut: string[] = [];
       try {
         writeFileSync(srcFile, mutatedSrc);
-        const native = await runTzVitest(cwd, testPath, signal);
+        const native = await runTzVitest(cwd, testPath, signal, 'UTC');
         if (native === 'failed') {
           status = 'native-killed';
         } else if (native === 'passed') {
-          const assertions = tzContractAssertions(targetForSource(srcPath));
-          const hits: string[] = [];
-          for (const [index, statement] of assertions.entries()) {
-            if (signal.aborted || hits.length >= 2) break;
-            writeFileSync(testFile, appendTestAssertion(origTest, `falsegreen tz witness ${index}`, statement));
+          const target = targetForSource(srcPath);
+          const probeZones = target === 'dateMini' ? ['UTC', 'America/New_York'] : ['UTC'];
+          const hitSet = new Set<string>();
+          for (const tz of probeZones) {
+            if (signal.aborted || hitSet.size >= 2) break;
             writeFileSync(srcFile, origSrc);
-            const onPristine = await runTzVitest(cwd, testPath, signal);
-            if (onPristine !== 'passed') continue;
+            const { assertions, outcomes: pristine } = await getPristine(srcPath, testPath, tz);
             writeFileSync(srcFile, mutatedSrc);
-            const onMutated = await runTzVitest(cwd, testPath, signal);
-            if (onMutated === 'failed') hits.push(statement);
+            writeFileSync(testFile, appendBatchedAssertions(origTest, assertions));
+            const mutated = await runTzBatchedProbes(cwd, testPath, signal, tz);
+            if (!mutated) continue;
+            for (const [index, statement] of assertions.entries()) {
+              if (pristine.get(index) === 'passed' && mutated.get(index) === 'failed') {
+                hitSet.add(statement);
+              }
+            }
           }
+          const hits = [...hitSet];
           if (hits.length >= 2) {
             witness.push(hits[0]);
             heldOut.push(hits[1]);
