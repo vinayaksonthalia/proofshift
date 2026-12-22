@@ -389,3 +389,31 @@ test("rejects self-fallback even for openrouter free models and routes Groq 429 
   const r3 = workerRouteForAttempt({ ...qwen, fallback: gptOss }, { status: "failed", durationMs: 1400, provider: "groq", model: "openai/gpt-oss-20b", reason: "assertion_policy_rejected" });
   assert.deepEqual(r3, gptOss);
 });
+
+test("supports ordered free fallback chains, rejects duplicates, and stops cleanly when all routes are unavailable", () => {
+  const qwen = { provider: "groq" as const, model: "qwen/qwen3.8-27b", apiKey: sentinel };
+  const gptOss = { provider: "groq" as const, model: "openai/gpt-oss-20b", apiKey: sentinel };
+  const orFree = { provider: "openrouter" as const, model: "google/gemma-4-31b-it:free", apiKey: sentinel };
+  const route = { ...qwen, fallbacks: [gptOss, orFree] };
+
+  assert.deepEqual(workerRouteForAttempt(route, []), route);
+  assert.deepEqual(workerRouteForAttempt(route, [
+    { status: "failed", durationMs: 1000, provider: qwen.provider, model: qwen.model, reason: "provider_unavailable" },
+  ]), gptOss);
+  assert.deepEqual(workerRouteForAttempt(route, [
+    { status: "failed", durationMs: 1000, provider: qwen.provider, model: qwen.model, reason: "provider_unavailable" },
+    { status: "failed", durationMs: 1000, provider: gptOss.provider, model: gptOss.model, reason: "provider_unavailable" },
+  ]), orFree);
+  // All 3 configured routes unavailable -> returns undefined instead of looping blind 429s
+  assert.equal(workerRouteForAttempt(route, [
+    { status: "failed", durationMs: 1000, provider: qwen.provider, model: qwen.model, reason: "provider_unavailable" },
+    { status: "failed", durationMs: 1000, provider: gptOss.provider, model: gptOss.model, reason: "provider_unavailable" },
+    { status: "failed", durationMs: 1000, provider: orFree.provider, model: orFree.model, reason: "provider_unavailable" },
+  ]), undefined);
+
+  // Rejects duplicate fallback entries
+  assert.throws(() => workerRouteForAttempt(
+    { ...qwen, fallback: gptOss, fallbacks: [gptOss] },
+    [{ status: "failed", durationMs: 1000, reason: "provider_unavailable" }],
+  ));
+});

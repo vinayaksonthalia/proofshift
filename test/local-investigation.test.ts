@@ -150,3 +150,70 @@ process.exit(0);
   // Primary home remains pinned to primary model and untouched.
   assert.match(readFileSync(join(primaryHome, 'config', 'user-settings.toml'), 'utf8'), /base_model = "qwen\/qwen3\.8-27b"/);
 });
+
+test('local challenger defers immediately when all configured free worker routes are unavailable', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'falsegreen-all-unavail-test-')));
+  const repo = join(root, 'repo');
+  const runDir = join(root, 'run');
+  const primaryHome = join(root, 'primary-home');
+  const executable = join(root, 'fake-tirion');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  mkdirSync(repo);
+  mkdirSync(runDir);
+  mkdirSync(primaryHome, { mode: 0o700 });
+  writeFileSync(join(repo, 'source.ts'), 'export function parse(s: string) { return s; }\n');
+  writeFileSync(join(repo, 'test.ts'), 'import { test } from "vitest";\nimport { parse } from "@/index.ts";\n');
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo });
+  execFileSync('git', ['add', '.'], { cwd: repo });
+  execFileSync('git', ['commit', '-qm', 'init'], { cwd: repo });
+  const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+
+  const primary = {
+    provider: 'groq' as const,
+    model: 'qwen/qwen3.8-27b',
+    apiKey: 'fake-groq-key',
+    fallbacks: [{ provider: 'groq' as const, model: 'openai/gpt-oss-20b', apiKey: 'fake-groq-key' }],
+  };
+  configureTirionHome(primaryHome, primary);
+
+  writeFileSync(executable, `#!${process.execPath}
+const args = process.argv.slice(2);
+const model = args[args.indexOf('--build-base-model') + 1];
+console.error('error: provider request failed: Groq 429 rate limit exceeded');
+console.log(JSON.stringify({ schema_version: 1, session_id: 'sess_3333333333333333', provider: 'groq', configured_model: model, exit_code: 1, exit_classification: 'failure', outcome: { status: 'failed' } }));
+process.exit(1);
+`, { mode: 0o700 });
+
+  const item: LocalInvestigationItem = {
+    candidate: { targetId: 'calendar', revision, candidateId: 'all-routes-unavail' },
+    target: {
+      id: 'calendar', revision, repository: '', install: [], tests: [], testPaths: ['test.ts'],
+      mutation: { path: 'source.ts', line: 1, sourceSha256: 'a'.repeat(64), before: 's', after: 's' },
+    },
+    localFinding: { engine: 'SonarJS ESLint', version: '4.2.3', ruleId: 'sonarjs/cyclomatic-complexity', path: 'source.ts', line: 1 },
+    witness: ['expect(parse("2024-02-02").toISOString()).toBe("2024-02-02T00:00:00.000Z");'],
+    heldOut: ['expect(parse("2024-03-03").toISOString()).toBe("2024-03-03T00:00:00.000Z");'],
+  };
+
+  const configHash = 'test-all-unavail-hash';
+  writeFileSync(join(runDir, 'checkpoint.json'), JSON.stringify({
+    ...item.candidate, configHash, issueKey: item.localFinding.ruleId, sonarBranch: 'local-audit',
+    schemaVersion: 1, runId: 'run-unavail', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    stage: 'challenge', challengerAttempts: [], refactorAttempts: [], events: [],
+    localFinding: item.localFinding, survivor: { targetId: 'calendar', revision, verdict: 'survived', phaseResults: {} },
+  }));
+
+  const state = await runLocalInvestigation({
+    item, repositoryPath: repo, runDir, signal: new AbortController().signal, configHash, maxAttempts: 3,
+    agents: { investigator: primary, worker: primary, tirionHome: primaryHome, executable },
+    verify: async () => ({ targetId: 'calendar', revision, verdict: 'survived' as const, phaseResults: {} }),
+  });
+
+  // Only 2 attempts (primary + fallback), NOT 3 — stopped cleanly instead of looping blind 429s.
+  assert.equal(state.challengerAttempts.length, 2);
+  assert.equal(state.outcome, 'deferred');
+  assert.equal(state.reason, 'All configured free worker routes unavailable.');
+});

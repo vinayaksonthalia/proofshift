@@ -36,10 +36,14 @@ export function configureTirionHome(home: string, worker: TirionRoute) {
     return [`[provider_profiles.${provider}.authentication.primary]`, auth];
   };
   const roles = ["build", "ask", "plan", "freehand", "orchestrate", "utility"];
+  const providers = [...new Set([
+    worker.provider,
+    ...(worker.fallback ? [worker.fallback.provider] : []),
+    ...(worker.fallbacks?.map(fallback => fallback.provider) ?? []),
+  ])];
   writeFileSync(join(config, "user-settings.toml"), [
     `build_base_model_fallback = ${JSON.stringify(worker.model)}`,
-    ...authBlock(worker.provider),
-    ...(worker.fallback && worker.fallback.provider !== worker.provider ? authBlock(worker.fallback.provider) : []),
+    ...providers.flatMap(authBlock),
     "[model_profiles.falsegreen]", `provider_profile = "${worker.provider}"`, `base_model = ${JSON.stringify(worker.model)}`,
     "[roles]", ...roles.map(role => role + ' = "falsegreen"'),
     "[routing]", "enabled = false", "judge_enabled = false",

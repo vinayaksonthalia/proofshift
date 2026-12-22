@@ -111,8 +111,12 @@ export async function runLocalInvestigation({
         case 'challenge': {
           if (state.challengerAttempts.length >= maxAttempts) { defer('Local challenger attempts exhausted.'); break; }
           const previousAttempt = state.challengerAttempts.at(-1);
+          const previousWorkers = state.challengerAttempts
+            .map(item => item.worker)
+            .filter((worker): worker is NonNullable<typeof worker> => Boolean(worker));
+          const selectedRoute = workerRouteForAttempt(agents.worker, previousWorkers);
+          if (!selectedRoute) { defer('All configured free worker routes unavailable.'); break; }
           const attempt = { attempt: state.challengerAttempts.length + 1 } as typeof state.challengerAttempts[number];
-          const selectedRoute = workerRouteForAttempt(agents.worker, previousAttempt?.worker);
           const switchedRoute = selectedRoute.provider !== agents.worker.provider || selectedRoute.model !== agents.worker.model;
           const sameRouteAsPrevious = previousAttempt?.worker &&
             previousAttempt.worker.provider === selectedRoute.provider &&

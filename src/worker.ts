@@ -46,11 +46,18 @@ export interface TirionReceipt {
   authoredTest?: "json-proposal-v1";
 }
 
+export type TirionFallbackRoute = {
+  provider: "openrouter" | "groq";
+  model: string;
+  apiKey?: string;
+};
+
 export type TirionRoute = {
   provider: "ollama" | "groq" | "openrouter";
   model: string;
   apiKey?: string;
-  fallback?: { provider: "openrouter" | "groq"; model: string; apiKey?: string };
+  fallback?: TirionFallbackRoute;
+  fallbacks?: readonly TirionFallbackRoute[];
 };
 
 export interface TirionOptions {
@@ -96,20 +103,80 @@ export function assertFreeRoute(route: TirionRoute): void {
 
 }
 
-export function workerRouteForAttempt(route: TirionRoute, previous?: TirionReceipt): TirionRoute {
-  if (route.fallback && previous &&
-      (previous.reason === "provider_unavailable" || previous.provider === route.fallback.provider && previous.model === route.fallback.model)) {
-    assertFreeRoute(route.fallback);
-    if (route.fallback.provider === route.provider && route.fallback.model === route.model) {
-      throw new Error("Fallback model must be explicitly free and authorized");
+function routeKey(route: { provider: string; model: string }): string {
+  return `${route.provider}::${route.model}`;
+}
+
+function authorizedFallbackChain(route: TirionRoute): TirionFallbackRoute[] {
+  const configured = [
+    ...(route.fallback ? [route.fallback] : []),
+    ...(route.fallbacks ?? []),
+  ];
+  const seen = new Set<string>([routeKey(route)]);
+  const result: TirionFallbackRoute[] = [];
+  for (const candidate of configured) {
+    assertFreeRoute(candidate);
+    const key = routeKey(candidate);
+    if (seen.has(key)) {
+      throw new Error("Fallback model must be unique and different from the primary route");
     }
     const groqFallback = route.provider === "groq" && route.model === "qwen/qwen3.8-27b" &&
-      route.fallback.provider === "groq" && route.fallback.model === "openai/gpt-oss-20b";
-    const freeRouterFallback = route.fallback.provider === "openrouter" && route.fallback.model.endsWith(":free");
-    if (!groqFallback && !freeRouterFallback) throw new Error("Fallback model must be explicitly free and authorized");
-    return route.fallback;
+      candidate.provider === "groq" && candidate.model === "openai/gpt-oss-20b";
+    const freeRouterFallback = candidate.provider === "openrouter" && candidate.model.endsWith(":free");
+    if (!groqFallback && !freeRouterFallback) {
+      throw new Error("Fallback model must be explicitly free and authorized");
+    }
+    seen.add(key);
+    result.push(candidate);
   }
-  return route;
+  return result;
+}
+
+export function workerRouteForAttempt(
+  route: TirionRoute,
+  previous?: TirionReceipt | readonly TirionReceipt[],
+): TirionRoute | undefined {
+  const hasFallbacks = Boolean(route.fallback || route.fallbacks?.length);
+  if (!hasFallbacks || !previous) return route;
+
+  if (Array.isArray(previous)) {
+    if (!previous.length) return route;
+    const last = previous[previous.length - 1];
+    const hasUnavailability = previous.some(item => item.reason === "provider_unavailable");
+    if (!hasUnavailability) {
+      const configured = [
+        ...(route.fallback ? [route.fallback] : []),
+        ...(route.fallbacks ?? []),
+      ];
+      const matched = last.provider && last.model
+        ? configured.find(fb => fb.provider === last.provider && fb.model === last.model)
+        : undefined;
+      return matched ? authorizedFallbackChain(route).find(fb => routeKey(fb) === routeKey(matched)) : route;
+    }
+    const chain = authorizedFallbackChain(route);
+    const unavailable = new Set(
+      previous
+        .filter(item => item.reason === "provider_unavailable")
+        .map(item => routeKey({ provider: item.provider ?? route.provider, model: item.model ?? route.model })),
+    );
+    const candidates: TirionRoute[] = [route, ...chain];
+    return candidates.find(candidate => !unavailable.has(routeKey(candidate)));
+  }
+
+  if (previous.reason === "provider_unavailable") {
+    const chain = authorizedFallbackChain(route);
+    const failedKey = routeKey({ provider: previous.provider ?? route.provider, model: previous.model ?? route.model });
+    const candidates: TirionRoute[] = [route, ...chain];
+    return candidates.find(candidate => routeKey(candidate) !== failedKey);
+  }
+  const configured = [
+    ...(route.fallback ? [route.fallback] : []),
+    ...(route.fallbacks ?? []),
+  ];
+  const matched = previous.provider && previous.model
+    ? configured.find(fb => fb.provider === previous.provider && fb.model === previous.model)
+    : undefined;
+  return matched ? authorizedFallbackChain(route).find(fb => routeKey(fb) === routeKey(matched)) : route;
 }
 
 interface ValidationResult {
