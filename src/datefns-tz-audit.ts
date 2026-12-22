@@ -112,6 +112,22 @@ export async function screenDateFnsTz(
   return results;
 }
 
+function validateAllowedDir(inputPath: string, label: string): string {
+  if (!inputPath || inputPath.includes('\0')) throw new Error(`Invalid ${label}`);
+  const roots = [process.cwd(), '/tmp', realpathSync(process.cwd()), realpathSync('/tmp')];
+  const candidate = resolve(inputPath);
+  const inAnyRoot = (target: string) => roots.some(root => {
+    const rel = relative(root, target);
+    return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  });
+  if (!inAnyRoot(candidate)) throw new Error(`${label} escapes allowed roots`);
+  const realCandidate = realpathSync(candidate);
+  if (!inAnyRoot(realCandidate)) throw new Error(`${label} escapes allowed roots`);
+  const info = lstatSync(realCandidate);
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Invalid ${label}`);
+  return realCandidate;
+}
+
 async function main() {
   const { values } = parseArgs({ options: {
     repo: { type: 'string' },
@@ -129,9 +145,11 @@ async function main() {
     return;
   }
   if (!values.repo || !values.tools || !values.pnpm) throw new Error('Missing configuration');
-  const repositoryPath = realpathSync(values.repo);
+  const allowedBase = realpathSync(process.cwd());
+  const repositoryPath = validateAllowedDir(values.repo, 'repository path');
+  const toolsPath = validateAllowedDir(values.tools, 'tools path');
   const excludeIds = values['exclude-ledger'] ? loadExhaustionLedger(values['exclude-ledger']) : new Set<string>();
-  const planned = planDateFnsTz(repositoryPath, values.tools, values.pnpm, excludeIds);
+  const planned = planDateFnsTz(repositoryPath, toolsPath, values.pnpm, excludeIds);
   const selected = values.only?.length ? planned.filter(item => values.only!.includes(item.candidate.candidateId)) : planned;
   if (!selected.length || values.only?.some(id => !selected.some(item => item.candidate.candidateId === id))) {
     throw new Error('Invalid @date-fns/tz candidate selection');
@@ -148,7 +166,6 @@ async function main() {
   const signal = new AbortController();
   process.once('SIGINT', () => signal.abort());
   process.once('SIGTERM', () => signal.abort());
-  const allowedBase = realpathSync(process.cwd());
   const directory = resolve(allowedBase, values.run);
   const rel = relative(allowedBase, directory);
   if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
