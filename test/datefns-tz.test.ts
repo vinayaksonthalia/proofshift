@@ -47,6 +47,8 @@ test('dateMini contract assertions cover DST gaps, overlaps, multi-arg construct
   assert.ok(assertions.some(s => s.includes('new TZDateMini(2024, 2, 10, 2, 30, "America/New_York").toISOString()')));
   assert.ok(assertions.some(s => s.includes('setHours(3)')));
   assert.ok(assertions.some(s => s.includes('"Asia/Shanghai"')));
+  assert.ok(assertions.some(s => s.includes('"America/Lima"')));
+  assert.ok(assertions.some(s => s.includes('"Europe/Dublin"')));
   assert.ok(assertions.some(s => s.includes('"Australia/Lord_Howe"')));
   assert.ok(assertions.some(s => s.includes('"Pacific/Chatham"')));
   for (const statement of assertions) {

@@ -201,6 +201,26 @@ test('validates @date-fns/tz tzOffset and TZDateMini proposals strictly and reje
   assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'TZDateMini', args: ['2024-03-10T07:30:00.000Z'], result: 'hour', expected: 3 }), miniSpec).reason, 'invalid_datefns_args');
 });
 
+test('validates all 8 core-extra helpers strictly including dateArray, duration, and boolean overlap', () => {
+  const dateFns = { utcDate: true, tzDate: true, tz: false };
+  const ok = (spec: Parameters<typeof evaluateCalendarProposal>[1], payload: unknown, contains: string) => {
+    const res = evaluateCalendarProposal(JSON.stringify(payload), spec);
+    assert.equal(res.reason, undefined, JSON.stringify(payload));
+    assert.ok(res.proposal?.statements[0].includes(contains), res.proposal?.statements[0]);
+  };
+  ok({ apis: ['differenceInDays'], dateFns, heldOut: [] }, { api: 'differenceInDays', args: ['2024-03-11T12:00:00Z', '2024-03-10T12:00:00Z'], result: 'value', expected: 1 }, 'differenceInDays(');
+  ok({ apis: ['add'], dateFns, heldOut: [] }, { api: 'add', args: ['2024-01-31T10:00:00Z', { months: 1 }], result: 'iso', expected: '2024-02-29T10:00:00.000Z' }, 'add(');
+  ok({ apis: ['getWeekOfMonth'], dateFns, heldOut: [] }, { api: 'getWeekOfMonth', args: ['2024-01-07T12:00:00Z', { weekStartsOn: 1 }], result: 'value', expected: 1 }, 'getWeekOfMonth(');
+  ok({ apis: ['areIntervalsOverlapping'], dateFns, heldOut: [] }, { api: 'areIntervalsOverlapping', args: [{ start: '2024-06-10T00:00:00Z', end: '2024-06-15T00:00:00Z' }, { start: '2024-06-15T00:00:00Z', end: '2024-06-20T00:00:00Z' }, { inclusive: true }], result: 'value', expected: true }, 'areIntervalsOverlapping(');
+  ok({ apis: ['max'], dateFns, heldOut: [] }, { api: 'max', args: [['2024-06-10T00:00:00Z', '2024-06-12T00:00:00Z']], result: 'iso', expected: '2024-06-12T00:00:00.000Z' }, 'max([');
+  ok({ apis: ['min'], dateFns, heldOut: [] }, { api: 'min', args: [['2024-06-10T00:00:00Z', '2024-06-12T00:00:00Z']], result: 'iso', expected: '2024-06-10T00:00:00.000Z' }, 'min([');
+  ok({ apis: ['getISOWeekYear'], dateFns, heldOut: [] }, { api: 'getISOWeekYear', args: ['2024-12-30T12:00:00Z'], result: 'value', expected: 2025 }, 'getISOWeekYear(');
+  ok({ apis: ['getWeekYear'], dateFns, heldOut: [] }, { api: 'getWeekYear', args: ['2024-12-29T12:00:00Z', { weekStartsOn: 1, firstWeekContainsDate: 4 }], result: 'value', expected: 2024 }, 'getWeekYear(');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'areIntervalsOverlapping', args: [{ start: '2024-06-10T00:00:00Z', end: '2024-06-15T00:00:00Z' }, { start: '2024-06-15T00:00:00Z', end: '2024-06-20T00:00:00Z' }], result: 'value', expected: 'true' }), { apis: ['areIntervalsOverlapping'], dateFns, heldOut: [] }).reason, 'expected_type_mismatch');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'max', args: [Array(21).fill('2024-06-10T00:00:00Z')], result: 'iso', expected: '2024-06-10T00:00:00.000Z' }), { apis: ['max'], dateFns, heldOut: [] }).reason, 'invalid_args_literal');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'min', args: [['2024-06-10T00:00:00Z', '2024-06-12T00:00:00Z']], result: 'iso', expected: '2024-06-10T00:00:00.000Z' }), { apis: ['min'], dateFns, heldOut: [`${Date.parse('2024-06-10T00:00:00Z')} ${Date.parse('2024-06-12T00:00:00Z')}`] }).reason, 'held_out_overlap');
+});
+
 test('buildDateChallengerPrompt explicitly lists milliseconds projection and sanitized retry feedback', () => {
   const prompt = buildDateChallengerPrompt({
     path: 'pkgs/core/src/milliseconds/test.ts',

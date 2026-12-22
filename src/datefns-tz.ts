@@ -189,6 +189,9 @@ export function tzContractAssertions(target: DateFnsTzTarget): string[] {
       // Historical LMT with seconds precision (positive & negative).
       ['1900-01-01T00:00:00.000Z', 'Asia/Shanghai', 8, 5, -485.71666666666664],
       ['1900-01-01T00:00:00.000Z', 'Europe/Paris', 0, 9, -9.35],
+      ['1880-01-01T00:00:00.000Z', 'America/New_York', 19, 3, 296.03333333333336],
+      ['1900-01-01T00:00:00.000Z', 'America/Lima', 18, 51, 308.6],
+      ['1900-01-01T00:00:00.000Z', 'Europe/Dublin', 23, 34, 25.35],
     ] as const) {
       add(`new TZDateMini(${JSON.stringify(iso)}, ${JSON.stringify(zone)}).getHours()`, hours);
       add(`new TZDateMini(${JSON.stringify(iso)}, ${JSON.stringify(zone)}).getMinutes()`, minutes);
@@ -209,6 +212,10 @@ export function tzContractAssertions(target: DateFnsTzTarget): string[] {
       [[2024, 5, 15, 17, 45], 'Asia/Kathmandu', '2024-06-15T12:00:00.000Z', 17],
       [[2024, 5, 15, 9, 30], 'America/St_Johns', '2024-06-15T12:00:00.000Z', 9],
       [[2024, 5, 15, 17, 30], 'Asia/Kolkata', '2024-06-15T12:00:00.000Z', 17],
+      [[1900, 0, 1, 8, 5, 43], 'Asia/Shanghai', '1900-01-01T00:00:00.000Z', 8],
+      [[1879, 11, 31, 19, 3, 58], 'America/New_York', '1880-01-01T00:00:00.000Z', 19],
+      [[1899, 11, 31, 18, 51, 24], 'America/Lima', '1900-01-01T00:00:00.000Z', 18],
+      [[1899, 11, 31, 23, 34, 39], 'Europe/Dublin', '1900-01-01T00:00:00.000Z', 23],
     ] as const) {
       add(`new TZDateMini(${args.join(', ')}, ${JSON.stringify(zone)}).toISOString()`, expectedIso);
       add(`new TZDateMini(${args.join(', ')}, ${JSON.stringify(zone)}).getHours()`, expectedHour);
