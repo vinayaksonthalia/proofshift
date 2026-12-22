@@ -344,7 +344,36 @@ const resourceSection = (cp: Rec): string => {
 </table></div>
 <h3>Totals over unique actual worker receipts</h3>
 <p><strong>Input tokens:</strong> ${sum('inputTokens')} · <strong>Output tokens:</strong> ${sum('outputTokens')}</p>
-<p><strong>Estimated provider cost:</strong> ${sum('estimatedUsdMicros')} · <strong>Billed amount:</strong> <span class="dim">${esc(MISSING)}</span></p>`;
+<p><strong>Estimated provider cost:</strong> ${sum('estimatedUsdMicros')} <span class="dim">(local notional estimate ≠ billed $0 free-tier spend)</span> · <strong>Billed amount:</strong> <span class="dim">${esc(MISSING)}</span></p>`;
+};
+
+const matrixDisclosure = (cp: Rec | null, phaseResults: Rec | null): string => {
+  const parts: string[] = [];
+  const meta = isRecord(cp?.timezoneMatrix) ? cp.timezoneMatrix : isRecord(cp?.browserMatrix) ? cp.browserMatrix : null;
+  if (meta) {
+    const nodeZones = num(meta.configuredNodeZones);
+    const eff = num(meta.effectiveBrowserProfiles);
+    const total = num(meta.totalBrowserProfiles);
+    const unsupported = asList(meta.unsupportedBrowserProfiles);
+    const note = str(meta.note) ?? str(meta.configuredNodeZoneNote);
+    if (nodeZones !== null) parts.push(`Configured Node TZ labels: <strong>${fmtNum(nodeZones)}</strong> (environment labels, not proven distinct effective zones).`);
+    if (eff !== null) parts.push(`Chromium selectable profiles: <strong>${fmtNum(eff)}${total !== null ? ' of ' + fmtNum(total) : ''}</strong>.`);
+    if (unsupported.length > 0) parts.push(`Unsupported fixed-offset profiles: <strong>${fmtNum(unsupported.length)}</strong>.`);
+    if (note) parts.push(esc(note));
+  } else if (phaseResults) {
+    const allSuites = Object.values(phaseResults).flatMap(v => asList(v)).filter(isRecord);
+    const nodeNames = new Set<string>();
+    const chromiumNames = new Set<string>();
+    for (const s of allSuites) {
+      const name = str(s.name);
+      if (!name) continue;
+      if (name.startsWith('chromium-timezone-')) chromiumNames.add(name);
+      else if (name.startsWith('timezone-')) nodeNames.add(name);
+    }
+    if (nodeNames.size > 0) parts.push(`Configured Node TZ labels run: <strong>${fmtNum(nodeNames.size)}</strong>.`);
+    if (chromiumNames.size > 0) parts.push(`Chromium timezone profiles run: <strong>${fmtNum(chromiumNames.size)}</strong>.`);
+  }
+  return parts.length ? `<p class="verdict-note">${parts.join(' · ')}</p>` : '';
 };
 
 /* ---------- recovery ---------- */
@@ -573,8 +602,10 @@ function renderCandidateBody(input: MorningReportInput, prefix = '') {
     safePrUrl(publication?.prUrl)?.endsWith(`/pull/${publicationPr}`);
   const unsupportedOutcome = (outcome === 'verified-refactor' && !acceptsRefactor) ||
     (outcome === 'tests-improved' && !acceptsTests);
+  const localAcceptedPendingCloud = outcome === 'deferred' && acceptsTests;
   const verdictLabel = unsupportedOutcome ? 'Acceptance unverified' :
-    outcome && Object.hasOwn(STAGE_LABEL, outcome) ? STAGE_LABEL[outcome] : 'Outcome not recorded';
+    localAcceptedPendingCloud ? 'Local tests accepted (Cloud pending)' :
+      outcome && Object.hasOwn(STAGE_LABEL, outcome) ? STAGE_LABEL[outcome] : 'Outcome not recorded';
   const reason = escText(cp?.reason);
   const cases = [
     ...asList(cp?.challengerAttempts).filter(isRecord).map(attempt => ({ attempt, role: 'Challenger' })),
@@ -588,7 +619,13 @@ function renderCandidateBody(input: MorningReportInput, prefix = '') {
     const failed = worker && ['failed', 'timed_out', 'cancelled'].includes(str(worker.status) ?? '') ||
       mut?.verdict === 'blocked' || evidence?.passed === false;
     if (!why && !failed) return [];
-    return [`<li><strong>${esc(role)} attempt ${fmtNum(attempt.attempt)}</strong> ${why ? esc(why.slice(0, 2000)) : 'Failed verification.'}</li>`];
+    const details = [
+      str(worker?.policyReason) ?? str(attempt.policyReason) ? `policy: ${esc((str(worker?.policyReason) ?? str(attempt.policyReason))!.slice(0, 120))}` : '',
+      str(worker?.errorCategory) ? `category: ${esc(str(worker?.errorCategory)!.slice(0, 120))}` : '',
+      str(worker?.effectiveModel) ? `model: ${esc(str(worker?.effectiveModel)!.slice(0, 120))}` : '',
+    ].filter(Boolean);
+    const meta = details.length ? ` <span class="dim">(${details.join(' · ')})</span>` : '';
+    return [`<li><strong>${esc(role)} attempt ${fmtNum(attempt.attempt)}</strong> ${why ? esc(why.slice(0, 2000)) : 'Failed verification.'}${meta}</li>`];
   });
   const attemptsHtml = `${reason ? `<p>${reason}</p>` : ''}${rejected.length ? `<ul>${rejected.join('')}</ul>` : notRecorded('Rejected attempts')}`;
   const refactorHtml = refactorEvidence
@@ -610,6 +647,7 @@ function renderCandidateBody(input: MorningReportInput, prefix = '') {
     return `<div><dt>${esc(title)}</dt><dd>${counts.every(count => count === counts[0]) ? `${counts[0]} per suite` : `${fmtNum(suites.length)} suite results below`}</dd></div>`;
   };
   const suiteStrip = [suiteSummary('baseline', 'Unchanged baseline'), suiteSummary('mutant', 'Unchanged tests on mutant'), suiteSummary('challenged', 'Challenger on mutant'), suiteSummary('restored', 'Original code restored')].join('');
+  const matrixHtml = matrixDisclosure(cp, resultPhases ?? (isRecord(survivor) && isRecord(survivor.phaseResults) ? survivor.phaseResults : null));
   const mark = input.preview === true
     ? '<span class="preview-label">Local preflight preview · Not an overnight run</span>' : '';
 
@@ -620,6 +658,7 @@ function renderCandidateBody(input: MorningReportInput, prefix = '') {
   <p class="verdict">${esc(verdictLabel)}</p>
   ${subtitle ? `<p class="verdict-note">${subtitle}</p>` : ''}
   ${suiteStrip ? `<dl class="suite-strip">${suiteStrip}</dl>` : ''}
+  ${matrixHtml}
   <div class="chips">${indicators}</div>
   <div class="meta">
     ${metaRow('Run', cp?.runId)}
@@ -673,8 +712,10 @@ export function renderCampaignReport(
   resolveTarget?: (candidate: CampaignCandidate) => unknown,
 ): string {
   const counts = new Map<string, number>();
+  const allReceipts: Array<{ role: string; receipt: Rec }> = [];
   const candidates = state.entries.map((entry, index) => {
     const checkpoint = readChild(entry);
+    if (isRecord(checkpoint)) allReceipts.push(...collectReceipts(checkpoint));
     const { candidate, status } = entry;
     const detail = checkpoint && renderCandidateBody({
       checkpoint, target: resolveTarget?.(candidate),
@@ -690,6 +731,22 @@ export function renderCampaignReport(
       </div>
     </details>`;
   }).join('\n');
+  const uniqueCampaignReceipts = uniqueReceipts(allReceipts);
+  const campaignSum = (k: string): number | null => {
+    let total = 0, found = 0;
+    for (const { receipt } of uniqueCampaignReceipts) {
+      const n = num(receipt[k]);
+      if (n !== null) { total += n; found++; }
+    }
+    return found > 0 ? total : null;
+  };
+  const inTok = campaignSum('inputTokens');
+  const outTok = campaignSum('outputTokens');
+  const estMicros = campaignSum('estimatedUsdMicros');
+  const estUsd = estMicros === null ? MISSING : `$${(estMicros / 1_000_000).toFixed(estMicros > 0 && estMicros < 10_000 ? 6 : 2)}`;
+  const usageRollup = uniqueCampaignReceipts.length
+    ? `<p class="verdict-note"><strong>Campaign receipts (${uniqueCampaignReceipts.length}):</strong> Input tokens ${esc(inTok === null ? MISSING : String(inTok))} · Output tokens ${esc(outTok === null ? MISSING : String(outTok))} · Est. provider cost ${esc(estUsd)} <span class="dim">(local notional estimate ≠ billed $0 free-tier spend)</span></p>`
+    : '';
   const totals = [...counts].map(([label, count]) =>
     `<div><dt>${esc(label)}</dt><dd>${count}</dd></div>`).join('');
   const timeline = state.events.map(event =>
@@ -714,6 +771,7 @@ export function renderCampaignReport(
       <p class="verdict-note">${state.entries.length} planned candidates · ${elapsedBetween(state.startedAt, state.updatedAt)} wall-clock span</p>
       <p>${fmtDate(state.startedAt)} to ${fmtDate(state.updatedAt)}</p>
       <dl class="campaign-totals">${totals}</dl>
+      ${usageRollup}
     </header>
     <section aria-labelledby="candidates"><h2 id="candidates">Candidate evidence</h2>${candidates}</section>
     <details class="section"><summary><h2>Campaign activity</h2></summary>
