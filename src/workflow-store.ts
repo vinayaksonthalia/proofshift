@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { PublishCandidateResult, VerifyCandidateResult } from "./github.ts";
 import type { GuardedRefactorResult } from "./refactor.ts";
 import type { AgentReceipt } from "./agents.ts";
@@ -155,10 +155,39 @@ export function openRun(runDir: string, identity: RunIdentity) {
   }
 }
 
+function isContainedInRoot(candidatePath: string, rootPath: string): boolean {
+  const rel = relative(rootPath, candidatePath);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+function allowedGitRoots(): string[] {
+  const roots = [process.cwd(), tmpdir(), "/tmp"];
+  const resolved: string[] = [];
+  for (const root of roots) {
+    if (!resolved.includes(root)) resolved.push(root);
+    try {
+      const real = realpathSync(root);
+      if (!resolved.includes(real)) resolved.push(real);
+    } catch {
+      // Ignore unavailable optional roots (e.g. /tmp on non-POSIX hosts).
+    }
+  }
+  return resolved;
+}
+
 export function runGit(cwd: string, args: string[], input?: string): string {
   if (!cwd || cwd.includes("\0")) throw new Error("Invalid Git working directory");
-  const resolvedCwd = realpathSync(cwd);
-  if (!lstatSync(resolvedCwd).isDirectory()) throw new Error("Invalid Git working directory");
+  const candidate = resolve(cwd);
+  const roots = allowedGitRoots();
+  if (!roots.some(root => isContainedInRoot(candidate, root))) {
+    throw new Error("Git working directory escapes allowed roots");
+  }
+  const resolvedCwd = realpathSync(candidate);
+  if (!roots.some(root => isContainedInRoot(resolvedCwd, root))) {
+    throw new Error("Git working directory escapes allowed roots");
+  }
+  const info = lstatSync(resolvedCwd);
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Invalid Git working directory");
   const result = spawnSync("/usr/bin/git", ["-c", "core.hooksPath=/dev/null", ...args], {
     cwd: resolvedCwd, input, encoding: "utf8", timeout: 10_000, maxBuffer: 1_000_000,
     env: { PATH: "/usr/bin:/bin", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_TERMINAL_PROMPT: "0" },
