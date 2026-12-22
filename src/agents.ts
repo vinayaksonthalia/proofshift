@@ -142,24 +142,51 @@ export async function runEngineer(options: EngineerOptions): Promise<AgentReceip
     return (options.fetch ?? globalThis.fetch)(input, init);
   };
 
-  async function runStep(stage: StepReceipt['stage'], instructions: string, input: string) {
+  async function runStep(
+    stage: StepReceipt['stage'], instructions: string, input: string, properties: Record<string, readonly string[]>,
+  ) {
     for (;;) {
       const route = selectedRoute;
       const step: StepReceipt = { stage, provider: route.provider, model: route.model };
+      const local = route.provider === 'ollama';
+      const selector = stage === 'select-evidence';
+      const localFetch: typeof fetch = async (resource, init) => {
+        const body = JSON.parse(String(init?.body));
+        body.reasoning_effort = 'none';
+        body.temperature = 0;
+        body.max_tokens = 96;
+        body.response_format = {
+          type: 'json_schema', json_schema: {
+            name: selector ? 'evidence_selection' : 'decision',
+            strict: true,
+            schema: {
+              type: 'object',
+              properties: Object.fromEntries(Object.entries(properties).map(([key, values]) => [key, { type: 'string', enum: values }])),
+              required: Object.keys(properties),
+              additionalProperties: false,
+            },
+          },
+        };
+        return readFetch(resource, { ...init, body: JSON.stringify(body) });
+      };
       const provider = new ChatCompletionsCompatibleProvider({
         id: 'falsegreen-model', model: route.model, baseUrl: endPoint(route.provider), apiKey: route.apiKey,
-        fetch: readFetch, totalTimeoutMs: 60_000, defaultMaxOutputTokens: 512,
+        fetch: local ? localFetch : readFetch, totalTimeoutMs: 60_000, defaultMaxOutputTokens: 512,
         reasoningEffort: route.provider === 'groq' ? 'low' : undefined,
         ...(route.provider === 'openrouter' && {
           openRouter: { provider: { allowFallbacks: false, maxPrice: { prompt: 0, completion: 0 } } },
         }),
       });
       const providerRegistry = new ProviderRegistry().register(provider);
-      const selector = stage === 'select-evidence';
+      const localInstructions = selector
+        ? '\nThe JSON key is the literal word "section". Only the VALUE is selected, never the key. Valid JSON example: {"section":"execution"}. If the facts already summarize the finding and test verdict, prioritize a public-contract source excerpt to resolve the behavioral relevance of the mutation. Choose only from the available evidence. Do not add Markdown or any other text.'
+        : '\nUse the literal keys "decision" and "reason". Do not add Markdown or any other text. A survived mutation may warrant a bounded experiment if the changed input is covered by public contract and untouched tests pass. A killed challenge with killed independent holdout and replay is positive local test evidence if the added assertion checks a public contract. The Cloud gate is relevant only to refactor acceptance. Decide on the supplied facts. The allowed decision literals are ' +
+          JSON.stringify(properties.decision) + '; the allowed reason literals are ' + JSON.stringify(properties.reason) +
+          '. For example: {"decision":"defer","reason":"insufficient_evidence"}. Only copy this example when justified.';
       const engineer = agent({
         id: selector ? role + '-evidence-selector' : role === 'refactor-verifier' ? 'verifier' : role,
         name: role + (selector ? ' evidence selector' : ''), model: 'falsegreen-model',
-        instructions, tools: [], sandbox: { mode: 'none' },
+        instructions: local ? instructions + localInstructions : instructions, tools: [], sandbox: { mode: 'none' },
         memory: selector ? false : {
           enabled: true, scopes: ['agent'], topK: 2, workingMemory: false, proceduralLearning: false,
           proceduralInstructions: false, retrieval: { answerTimeSelection: false },
@@ -203,7 +230,7 @@ export async function runEngineer(options: EngineerOptions): Promise<AgentReceip
     if (available.length) {
       const { answer, step } = await runStep('select-evidence',
         'Choose exactly one available evidence section most relevant to the candidate. Finding explains the warning, execution shows test outcomes, and source shows implementation and contract. Return JSON only with one key section, whose value names an available section.',
-        encode({ role, facts: evidence, available }));
+        encode({ role, facts: evidence, available }), { section: available });
       const section = available.find(name => name === answer.section);
       if (Object.keys(answer).length !== 1 || !section) {
         step.failure = 'invalid_agent_response';
@@ -223,7 +250,8 @@ export async function runEngineer(options: EngineerOptions): Promise<AgentReceip
     const { answer, step, agentId } = await runStep('decide',
       roleInstructions[role] + ' Judge current evidence, even if past decisions were different. Return only JSON with keys decision and reason. ' +
         `Decision ${accepted} allows reason ${acceptanceReasons.join(' or ')}. Decision defer allows reason ${deferralReasons.join(', ')}.`,
-      encode({ role, facts: evidence, ...(selectedEvidence && { selectedEvidence }) }));
+      encode({ role, facts: evidence, ...(selectedEvidence && { selectedEvidence }) }),
+      { decision: [accepted, 'defer'], reason: [...acceptanceReasons, ...deferralReasons] });
     if (Object.keys(answer).length !== 2 || typeof answer.reason !== 'string' ||
         !((answer.decision === accepted && acceptanceReasons.includes(answer.reason)) ||
           (answer.decision === 'defer' && deferralReasons.includes(answer.reason)))) {

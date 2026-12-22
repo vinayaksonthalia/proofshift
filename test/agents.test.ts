@@ -55,6 +55,7 @@ test('a fresh Omega decision consumes only its independently chosen compact evid
   assert.ok(decision.includes(source.source));
   assert.ok(!decision.includes('execution-only-context') && !decision.includes('finding-only-context'));
   assert.ok(requests.every(({ body }) => !JSON.stringify(body).includes('tool_calls')));
+  assert.ok(requests.every(({ body }) => !('response_format' in body) && body.reasoning_effort === 'low'));
 });
 
 test('provider refusal after selection retries only the decision on an explicit free route', async context => {
@@ -154,4 +155,35 @@ test('compact summary conveys 378 timezone outcomes without sending per-zone rec
   const compact = JSON.stringify(summary);
   assert.ok(content.includes('378000') && compact.length < 1000);
   assert.ok(!content.includes('zone-377'));
+});
+
+test('the local agent requests bounded literal JSON while hosted transport remains unchanged', async context => {
+  const { requests, runDir, fetch } = fixture(context, [
+    { text: '{"section":"source"}' },
+    { text: '{"decision":"strengthen","reason":"relevant_survivor"}' },
+    { text: '{"decision":"accept-tests","reason":"local_assertion_verified"}' },
+  ]);
+  const route = { provider: 'ollama' as const, model: 'gemma4:12b-mlx' };
+  const result = await runEngineer({ runDir, fetch, role: 'investigator', route, evidence: facts, evidenceSections: { source } });
+  assert.equal(result.decision, 'strengthen');
+  assert.deepEqual(result.evidenceReads, ['source']);
+  const verifier = await runEngineer({ runDir, fetch, role: 'verifier', route, evidence: facts });
+  assert.equal(verifier.decision, 'accept-tests');
+  assert.equal(requests.length, 3);
+  for (const { url, body } of requests) {
+    assert.equal(url, 'http://127.0.0.1:11434/v1/chat/completions');
+    assert.equal(body.reasoning_effort, 'none');
+    assert.equal(body.max_tokens, 96);
+    assert.equal(body.temperature, 0);
+  }
+  const format = (index: number) => (requests[index].body.response_format as { json_schema: {
+    strict: boolean; schema: { properties: Record<string, { enum: string[] }>; required: string[]; additionalProperties: boolean };
+  } }).json_schema;
+  assert.deepEqual(format(0).schema.properties.section.enum, ['source']);
+  assert.deepEqual(format(1).schema.properties.decision.enum, ['strengthen', 'defer']);
+  assert.deepEqual(format(2).schema.properties.decision.enum, ['accept-tests', 'defer']);
+  for (const index of [0, 1, 2]) {
+    assert.equal(format(index).strict, true);
+    assert.equal(format(index).schema.additionalProperties, false);
+  }
 });
