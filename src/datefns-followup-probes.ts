@@ -259,15 +259,15 @@ export function coreExtraContractAssertions(helper: string): string[] {
       [utc(2024, 0, 31, 10, 0), { months: 1 }, utc(2024, 1, 29, 10, 0)],
       [utc(2025, 0, 31, 10, 0), { months: 1 }, utc(2025, 1, 28, 10, 0)],
       [utc(2024, 1, 29, 12, 0), { years: 1 }, utc(2025, 1, 28, 12, 0)],
-      [utc(2024, 5, 15, 12, 0), { weeks: 2, days: 3 }, utc(2024, 6, 2, 12, 0)],
-      [utc(2024, 5, 15, 12, 0), { hours: 2, minutes: 30, seconds: 15 }, utc(2024, 5, 15, 14, 30, 15)],
-      [utc(2024, 5, 15, 12, 0), { years: 1, months: 2, weeks: 1, days: 3, hours: 4, minutes: 5, seconds: 6 }, utc(2025, 7, 25, 16, 5, 6)],
-      [utc(2024, 5, 15, 12, 0), { days: -5, hours: -2 }, utc(2024, 5, 10, 10, 0)],
+      [utc(2024, 5, 11, 12, 0), { weeks: 2, days: 3 }, utc(2024, 5, 28, 12, 0)],
+      [utc(2024, 5, 12, 12, 0), { hours: 2, minutes: 30, seconds: 15 }, utc(2024, 5, 12, 14, 30, 15)],
+      [utc(2024, 5, 13, 12, 0), { years: 1, months: 2, weeks: 1, days: 3, hours: 4, minutes: 5, seconds: 6 }, utc(2025, 7, 23, 16, 5, 6)],
+      [utc(2024, 5, 14, 12, 0), { days: -5, hours: -2 }, utc(2024, 5, 9, 10, 0)],
       [utc(2024, 5, 15, 12, 0), { months: 0, days: 0 }, utc(2024, 5, 15, 12, 0)],
-      [utc(2024, 5, 15, 12, 0), { years: 0, weeks: 1 }, utc(2024, 5, 22, 12, 0)],
-      [utc(2024, 5, 15, 12, 0), { minutes: -90 }, utc(2024, 5, 15, 10, 30)],
-      [utc(2024, 5, 15, 12, 0), { seconds: 3661 }, utc(2024, 5, 15, 13, 1, 1)],
-      [utc(2024, 5, 15, 12, 0), {}, utc(2024, 5, 15, 12, 0)],
+      [utc(2024, 5, 16, 12, 0), { years: 0, weeks: 1 }, utc(2024, 5, 23, 12, 0)],
+      [utc(2024, 5, 17, 12, 0), { minutes: -90 }, utc(2024, 5, 17, 10, 30)],
+      [utc(2024, 5, 18, 12, 0), { seconds: 3661 }, utc(2024, 5, 18, 13, 1, 1)],
+      [utc(2024, 5, 19, 12, 0), {}, utc(2024, 5, 19, 12, 0)],
     ] as const) {
       add(`+add(new UTCDate(${base}), ${JSON.stringify(dur)})`, expected);
     }
@@ -286,8 +286,8 @@ export function coreExtraContractAssertions(helper: string): string[] {
       [2025, 1, 1, { weekStartsOn: 0 }, 1],
       [2025, 1, 2, { weekStartsOn: 0 }, 2],
     ] as const) {
-      const arg = opts ? `${zoned(utc(y, m, d, 12))}, ${JSON.stringify(opts)}` : zoned(utc(y, m, d, 12));
-      add(`getWeekOfMonth(${arg})`, expected);
+      const optLiteral = opts ? `{ weekStartsOn: ${opts.weekStartsOn}, in: tz('UTC') }` : `{ in: tz('UTC') }`;
+      add(`getWeekOfMonth(${plain(utc(y, m, d, 12))}, ${optLiteral})`, expected);
     }
   }
   if (helper === 'areIntervalsOverlapping') {
@@ -347,7 +347,7 @@ export function coreExtraContractAssertions(helper: string): string[] {
       [2027, 0, 3, 2026],
       [2027, 0, 4, 2027],
     ] as const) {
-      add(`getISOWeekYear(${zoned(utc(y, m, d, 12))})`, expected);
+      add(`getISOWeekYear(${plain(utc(y, m, d, 12))}, { in: tz('UTC') })`, expected);
     }
   }
   if (helper === 'getWeekYear') {
@@ -365,8 +365,10 @@ export function coreExtraContractAssertions(helper: string): string[] {
       [2023, 11, 31, undefined, 2024],
       [2026, 0, 1, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2026],
     ] as const) {
-      const arg = opts ? `${zoned(utc(y, m, d, 12))}, ${JSON.stringify(opts)}` : zoned(utc(y, m, d, 12));
-      add(`getWeekYear(${arg})`, expected);
+      const optLiteral = opts
+        ? `{ weekStartsOn: ${opts.weekStartsOn}, firstWeekContainsDate: ${opts.firstWeekContainsDate}, in: tz('UTC') }`
+        : `{ in: tz('UTC') }`;
+      add(`getWeekYear(${plain(utc(y, m, d, 12))}, ${optLiteral})`, expected);
     }
   }
   return [...new Set(assertions)];
