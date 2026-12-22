@@ -12,7 +12,7 @@ import { GitHubForkError, type CheckAppRef, type GitHubFork } from "./github.ts"
 import { verifyGuardedRefactor } from "./refactor.ts";
 import type { SonarCloud } from "./sonar.ts";
 import { runTirion, workerRouteForAttempt, type TirionRoute } from "./worker.ts";
-import { openRun, digest, withScratch, capturePatch, runGit, type Checkpoint, type WorkflowStage } from "./workflow-store.ts";
+import { openRun, digest, isProviderLimit, withScratch, capturePatch, runGit, type Checkpoint, type WorkflowStage } from "./workflow-store.ts";
 
 export type WorkflowOptions = {
   repositoryPath: string;
@@ -63,10 +63,15 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
     throw new Error("Invalid refactor attempt limit");
   }
   const revision = target.revision;
+  const configHash = (agentFallback?: string) => digest(JSON.stringify({
+    target, attemptsLimit, ...(workerRoute.fallback ? { workerFallback: workerRoute.fallback.model } : {}),
+    ...(agentFallback ? { agentFallback } : {}), ...(options.testsOnly ? { testsOnly: true } : {}),
+  }));
   const run = openRun(runDir, {
     targetId: target.id, revision, candidateId: candidate.id, issueKey, sonarBranch,
-    configHash: digest(JSON.stringify({ target, attemptsLimit, ...(workerRoute.fallback ? { workerFallback: workerRoute.fallback.model } : {}), ...(agentRoute.fallback ? { agentFallback: agentRoute.fallback.model } : {}), ...(options.testsOnly ? { testsOnly: true } : {}) })),
-  });
+    // An agent backup may be added after a provider limit. Older checkpoints included it in their identity.
+    configHash: configHash(),
+  }, configHash(agentRoute.fallback?.model));
   const { state } = run;
   const request = { repositoryPath, target: candidate.target };
   const testPath = candidate.target.testPaths[0];
@@ -75,6 +80,11 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
     state.outcome = "deferred";
     state.reason = reason;
     run.save("done", "deferred");
+  };
+  const pauseForProvider = (reason: string) => {
+    state.reason = reason;
+    run.save(state.stage, "provider_limit_paused");
+    return state;
   };
 
   try {
@@ -110,8 +120,12 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             evidenceSections: { finding: state.baseline, execution: summarizeMutation(state.survivor), source },
           });
           if (signal?.aborted) break;
+          if (isProviderLimit(state.investigator.failure)) return pauseForProvider(state.investigator.failure);
           if (state.investigator.decision !== "strengthen") defer(state.investigator.reason);
-          else run.save("challenge", "investigator_delegated");
+          else {
+            delete state.reason;
+            run.save("challenge", "investigator_delegated");
+          }
           break;
         }
         case "challenge": {
@@ -198,6 +212,7 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             evidence: { challenger: summarizeMutation(challenger.mutation), challengerPatch, replay: summarizeMutation(state.replay), heldOut: summarizeMutation(state.heldOut), mutation: candidate.target.mutation, finding },
           });
           if (signal?.aborted) break;
+          if (isProviderLimit(state.verifier.failure)) return pauseForProvider(state.verifier.failure);
           if (state.verifier.decision !== "accept-tests") defer(state.verifier.reason);
           else {
             state.outcome = "tests-improved";

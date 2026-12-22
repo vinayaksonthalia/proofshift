@@ -51,6 +51,11 @@ export interface Checkpoint extends RunIdentity {
   events: { at: string; stage: WorkflowStage; event: string; pid: number; attempt?: number }[];
 }
 
+/** Agent failures that say nothing about the case, so its checkpoint must stay resumable. */
+export function isProviderLimit(reason: string | undefined): reason is string {
+  return reason === "provider_rate_limited" || reason === "provider_unavailable";
+}
+
 export function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -106,7 +111,7 @@ export function lockRun(path: string) {
   };
 }
 
-export function openRun(runDir: string, identity: RunIdentity) {
+export function openRun(runDir: string, identity: RunIdentity, legacyConfigHash?: string) {
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   const close = lockRun(join(runDir, "active.lock"));
   try {
@@ -119,7 +124,8 @@ export function openRun(runDir: string, identity: RunIdentity) {
     };
     if (state.schemaVersion !== 1 || !stages.includes(state.stage) || !Array.isArray(state.events) ||
         !Array.isArray(state.challengerAttempts) || !Array.isArray(state.refactorAttempts) ||
-        Object.entries(identity).some(([key, value]) => state[key as keyof RunIdentity] !== value)) {
+        Object.entries(identity).some(([key, value]) => state[key as keyof RunIdentity] !== value &&
+          !(key === "configHash" && legacyConfigHash !== undefined && state.configHash === legacyConfigHash))) {
       throw new Error("Checkpoint identity or schema mismatch");
     }
 

@@ -75,6 +75,28 @@ test('provider refusal after selection retries only the decision on an explicit 
   assert.ok(!JSON.stringify(receipt).includes('fake-fallback-sentinel'));
 });
 
+test('a rate-limited Groq agent switches to a different allowlisted Groq model', async context => {
+  const { requests, runDir, fetch } = fixture(context, [
+    { status: 429 }, { text: '{"section":"source"}' }, { text: '{"decision":"strengthen","reason":"relevant_survivor"}' },
+  ]);
+  const groqFallback = { provider: 'groq' as const, model: 'openai/gpt-oss-20b', apiKey: 'fake-primary-sentinel' };
+  const receipt = await runEngineer({ runDir, fetch, role: 'investigator', route: { ...primary, fallback: groqFallback }, evidence: facts, evidenceSections });
+  assert.equal(receipt.decision, 'strengthen', JSON.stringify(receipt));
+  assert.deepEqual(requests.map(({ body }) => body.model), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'openai/gpt-oss-20b']);
+  assert.ok(requests.every(({ url }) => url.startsWith('https://api.groq.com/')));
+});
+
+test('an agent fallback outside the free allowlists is refused before any request', async context => {
+  const { requests, runDir, fetch } = fixture(context, []);
+  for (const unsafe of [
+    { provider: 'groq' as const, model: 'paid-unlisted-model', apiKey: 'fake' },
+    { provider: 'ollama' as const, model: 'gemma4:12b-mlx' },
+  ]) {
+    await assert.rejects(runEngineer({ runDir, fetch, role: 'investigator', route: { ...primary, fallback: unsafe }, evidence: facts, evidenceSections }));
+  }
+  assert.equal(requests.length, 0);
+});
+
 test('provider request rejection and a legitimate agent deferral do not switch routes', async context => {
   for (const plan of [
     [{ text: '{"section":"source"}' }, { status: 400 }],
@@ -185,5 +207,35 @@ test('the local agent requests bounded literal JSON while hosted transport remai
   for (const index of [0, 1, 2]) {
     assert.equal(format(index).strict, true);
     assert.equal(format(index).schema.additionalProperties, false);
+  }
+});
+
+test('network drops, timeouts and gateway errors are classified as unavailable, local bugs are not', async context => {
+  const stream = (text: string) => new Response(text, { headers: { 'content-type': 'text/event-stream' } });
+  const cases: [string, () => Response, string][] = [
+    ['connection reset', () => { throw new TypeError('fetch failed'); }, 'provider_unavailable'],
+    ['timeout', () => { throw new DOMException('timed out', 'TimeoutError'); }, 'provider_unavailable'],
+    ['cut stream', () => stream(''), 'provider_unavailable'],
+    ['gateway timeout', () => new Response('', { status: 522 }), 'provider_unavailable'],
+    ['capacity', () => new Response('', { status: 498 }), 'provider_unavailable'],
+    ['local bug', () => { throw new RangeError('bug'); }, 'agent_runtime_failed'],
+    ['local type bug', () => { throw new TypeError('x is not a function'); }, 'agent_runtime_failed'],
+  ];
+  for (const [name, respond, reason] of cases) {
+    const { runDir } = fixture(context, []);
+    const receipt = await runEngineer({ runDir, fetch: async () => respond(), role: 'verifier', route: primary, evidence: facts });
+    assert.equal(receipt.failure, reason, name);
+  }
+});
+
+test('a fallback that fails keeps the original provider limit, not its own rejection', async context => {
+  for (const [reply, failure] of [
+    [{ status: 400 }, 'provider_request_rejected'], [{ text: 'not json' }, 'invalid_agent_response'],
+  ] as const) {
+    const { runDir, fetch } = fixture(context, [{ status: 429 }, reply]);
+    const receipt = await runEngineer({ runDir, fetch, role: 'verifier', route: { ...primary, fallback }, evidence: facts });
+    assert.equal(receipt.failure, 'provider_rate_limited');
+    assert.equal(receipt.reason, 'provider_rate_limited');
+    assert.equal(receipt.steps?.[1].failure, failure);
   }
 });
