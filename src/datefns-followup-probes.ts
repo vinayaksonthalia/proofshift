@@ -437,50 +437,86 @@ export function parserContractAssertions(helper: string): string[] {
     const expr = `+parse(${JSON.stringify(text)}, ${JSON.stringify(pattern)}, new UTCDate(${refMs}))`;
     assertions.push(expected === 'NaN' ? `expect(${expr}).toBeNaN();` : `expect(${expr}).toBe(${expected});`);
   };
-  for (const year of [2024, 2025]) {
-    const ref = utc(year, 5, 15);
-    const cases: [string, string, number | 'NaN'][] = [
-      // Hour0to23 (H/HH) & Hour1To24 (k/kk)
-      ['0', 'H', utc(year, 5, 15, 0)], ['23', 'HH', utc(year, 5, 15, 23)],
-      ['24', 'HH', 'NaN'], ['00', 'kk', 'NaN'], ['24', 'kk', utc(year, 5, 15, 0)],
-      ['01', 'kk', utc(year, 5, 15, 1)], ['12', 'k', utc(year, 5, 15, 12)], ['25', 'kk', 'NaN'],
-      // Minute (m/mm) & Second (s/ss)
-      ['0', 'm', utc(year, 5, 15, 0, 0)], ['59', 'mm', utc(year, 5, 15, 0, 59)], ['60', 'mm', 'NaN'],
-      ['0', 's', utc(year, 5, 15, 0, 0, 0)], ['59', 'ss', utc(year, 5, 15, 0, 0, 59)], ['60', 'ss', 'NaN'],
-      // Month (M/MM/MMM) & StandAloneMonth (L/LL)
-      ['00', 'MM', 'NaN'], ['13', 'MM', 'NaN'], ['01', 'MM', utc(year, 0, 15)], ['12', 'MM', utc(year, 11, 15)],
-      ['00', 'LL', 'NaN'], ['13', 'LL', 'NaN'], ['02', 'LL', utc(year, 1, 15)], ['11', 'LL', utc(year, 10, 15)],
-      ['Jan', 'MMM', utc(year, 0, 15)], ['Dec', 'MMM', utc(year, 11, 15)],
-      // Quarter (Q/QQ) & StandAloneQuarter (q/qq)
-      ['0', 'Q', 'NaN'], ['5', 'Q', 'NaN'], ['1', 'Q', utc(year, 0, 1)], ['4', 'QQ', utc(year, 9, 1)],
-      ['0', 'q', 'NaN'], ['5', 'q', 'NaN'], ['2', 'q', utc(year, 3, 1)], ['3', 'qq', utc(year, 6, 1)],
-      // AMPM (a), AMPMMidnight (b), DayPeriod (B), Era (G)
-      ['AM', 'a', utc(year, 5, 15, 0)], ['PM', 'a', utc(year, 5, 15, 12)],
-      ['midnight', 'b', utc(year, 5, 15, 0)], ['noon', 'b', utc(year, 5, 15, 12)],
-      ['in the morning', 'B', utc(year, 5, 15, 9)], ['in the evening', 'B', utc(year, 5, 15, 19)],
-      ['at night', 'B', utc(year, 5, 15, 2)], ['in the afternoon', 'B', utc(year, 5, 15, 14)],
-      ['2024 AD', 'yyyy G', utc(2024, 0, 1)], ['0044 BC', 'yyyy G', utc(-43, 0, 1)],
-      // ISODay (i/ii), LocalDay (e/ee), StandAloneLocalDay (c/cc), Day (E/EEE)
-      ['0', 'i', 'NaN'], ['8', 'i', 'NaN'], ['1', 'i', utc(year, 5, 10)], ['7', 'ii', utc(year, 5, 16)],
-      ['0', 'e', 'NaN'], ['8', 'e', 'NaN'], ['0', 'c', 'NaN'], ['8', 'c', 'NaN'],
-      // ISOWeek (I/II), LocalWeek (w/ww)
-      ['0', 'I', 'NaN'], ['54', 'II', 'NaN'], ['1', 'II', utc(year, 0, 1)],
-      ['0', 'w', 'NaN'], ['54', 'ww', 'NaN'], ['1', 'ww', utc(year, 0, 1)],
-      // ExtendedYear (u/uuuu), ISOWeekYear (R/RR), LocalWeekYear (Y/YY), Year (y/yyyy)
-      ['-0001', 'uuuu', utc(-1, 0, 1)], ['2024', 'uuuu', utc(2024, 0, 1)],
-      ['2024', 'RRRR', utc(2024, 0, 1)], ['2025', 'YYYY', utc(2024, 11, 29)],
-      ['2024', 'yyyy', utc(2024, 0, 1)], ['0000', 'yyyy', 'NaN'],
-      // ISOTimezone (x/xx/xxx) & ISOTimezoneWithZ (X/XX/XXX)
-      ['2024-06-15T12:00:00Z', "yyyy-MM-dd'T'HH:mm:ssX", utc(2024, 5, 15, 12, 0)],
-      ['2024-06-15T12:00:00+0530', "yyyy-MM-dd'T'HH:mm:ssXX", utc(2024, 5, 15, 6, 30)],
-      ['2024-06-15T12:00:00-05:45', "yyyy-MM-dd'T'HH:mm:ssXXX", utc(2024, 5, 15, 17, 45)],
-      ['2024-06-15T12:00:00+0000', "yyyy-MM-dd'T'HH:mm:ssxx", utc(2024, 5, 15, 12, 0)],
-      ['2024-06-15T12:00:00+05:30', "yyyy-MM-dd'T'HH:mm:ssxxx", utc(2024, 5, 15, 6, 30)],
-      ['2024-06-15T12:00:00Z', "yyyy-MM-dd'T'HH:mm:ssx", 'NaN'],
-      ['2024-06-15T12:00:00+2500', "yyyy-MM-dd'T'HH:mm:ssXX", 'NaN'],
-      ['2024-06-15T12:00:00+0560', "yyyy-MM-dd'T'HH:mm:ssXX", 'NaN'],
-    ];
-    for (const [text, pattern, expected] of cases) add(text, pattern, ref, expected);
-  }
+  const ref = utc(2024, 5, 15);
+  const cases: [string, string, number | 'NaN'][] = [
+    // Hour0to23 (H/HH) — distinct text+pattern per boundary
+    ['0', 'H', utc(2024, 5, 15, 0)], ['00', 'HH', utc(2024, 5, 15, 0)],
+    ['23', 'H', utc(2024, 5, 15, 23)], ['23', 'HH', utc(2024, 5, 15, 23)],
+    ['24', 'H', 'NaN'], ['24', 'HH', 'NaN'], ['-1', 'H', 'NaN'],
+    // Hour1To24 (k/kk)
+    ['1', 'k', utc(2024, 5, 15, 1)], ['01', 'kk', utc(2024, 5, 15, 1)],
+    ['0', 'k', 'NaN'], ['00', 'kk', 'NaN'],
+    ['24', 'k', utc(2024, 5, 15, 0)], ['24', 'kk', utc(2024, 5, 15, 0)],
+    ['25', 'k', 'NaN'], ['25', 'kk', 'NaN'], ['12', 'k', utc(2024, 5, 15, 12)],
+    // Minute (m/mm) & Second (s/ss)
+    ['0', 'm', utc(2024, 5, 15, 0, 0)], ['00', 'mm', utc(2024, 5, 15, 0, 0)],
+    ['59', 'm', utc(2024, 5, 15, 0, 59)], ['59', 'mm', utc(2024, 5, 15, 0, 59)],
+    ['60', 'm', 'NaN'], ['60', 'mm', 'NaN'],
+    ['0', 's', utc(2024, 5, 15, 0, 0, 0)], ['00', 'ss', utc(2024, 5, 15, 0, 0, 0)],
+    ['59', 's', utc(2024, 5, 15, 0, 0, 59)], ['59', 'ss', utc(2024, 5, 15, 0, 0, 59)],
+    ['60', 's', 'NaN'], ['60', 'ss', 'NaN'],
+    // Month (M/MM/MMM/MMMM) & StandAloneMonth (L/LL/LLL/LLLL)
+    ['0', 'M', 'NaN'], ['00', 'MM', 'NaN'], ['13', 'M', 'NaN'], ['13', 'MM', 'NaN'],
+    ['1', 'M', utc(2024, 0, 15)], ['01', 'MM', utc(2024, 0, 15)],
+    ['12', 'M', utc(2024, 11, 15)], ['12', 'MM', utc(2024, 11, 15)],
+    ['January', 'MMMM', utc(2024, 0, 15)], ['December', 'MMMM', utc(2024, 11, 15)],
+    ['Jan', 'MMM', utc(2024, 0, 15)], ['Dec', 'MMM', utc(2024, 11, 15)],
+    ['0', 'L', 'NaN'], ['00', 'LL', 'NaN'], ['13', 'L', 'NaN'], ['13', 'LL', 'NaN'],
+    ['1', 'L', utc(2024, 0, 15)], ['02', 'LL', utc(2024, 1, 15)],
+    ['12', 'L', utc(2024, 11, 15)], ['11', 'LL', utc(2024, 10, 15)],
+    ['March', 'LLLL', utc(2024, 2, 15)], ['April', 'LLLL', utc(2024, 3, 15)],
+    ['Mar', 'LLL', utc(2024, 2, 15)], ['Apr', 'LLL', utc(2024, 3, 15)],
+    // Quarter (Q/QQ/QQQ/QQQQ) & StandAloneQuarter (q/qq/qqq/qqqq)
+    ['0', 'Q', 'NaN'], ['00', 'QQ', 'NaN'], ['5', 'Q', 'NaN'], ['05', 'QQ', 'NaN'],
+    ['1', 'Q', utc(2024, 0, 1)], ['01', 'QQ', utc(2024, 0, 1)],
+    ['4', 'Q', utc(2024, 9, 1)], ['04', 'QQ', utc(2024, 9, 1)],
+    ['Q1', 'QQQ', utc(2024, 0, 1)], ['Q4', 'QQQ', utc(2024, 9, 1)],
+    ['0', 'q', 'NaN'], ['00', 'qq', 'NaN'], ['5', 'q', 'NaN'], ['05', 'qq', 'NaN'],
+    ['1', 'q', utc(2024, 0, 1)], ['02', 'qq', utc(2024, 3, 1)],
+    ['4', 'q', utc(2024, 9, 1)], ['03', 'qq', utc(2024, 6, 1)],
+    ['Q2', 'qqq', utc(2024, 3, 1)], ['Q3', 'qqq', utc(2024, 6, 1)],
+    // AMPM (a/aa), AMPMMidnight (b/bb), DayPeriod (B), Era (G/GGGG)
+    ['AM', 'a', utc(2024, 5, 15, 0)], ['am', 'aa', utc(2024, 5, 15, 0)],
+    ['PM', 'a', utc(2024, 5, 15, 12)], ['pm', 'aa', utc(2024, 5, 15, 12)],
+    ['midnight', 'b', utc(2024, 5, 15, 0)], ['midnight', 'bb', utc(2024, 5, 15, 0)],
+    ['noon', 'b', utc(2024, 5, 15, 12)], ['noon', 'bb', utc(2024, 5, 15, 12)],
+    ['in the morning', 'B', utc(2024, 5, 15, 9)], ['in the evening', 'B', utc(2024, 5, 15, 19)],
+    ['at night', 'B', utc(2024, 5, 15, 2)], ['in the afternoon', 'B', utc(2024, 5, 15, 14)],
+    ['2024 AD', 'yyyy G', utc(2024, 0, 1)], ['2025 AD', 'yyyy GGGG', utc(2025, 0, 1)],
+    ['0044 BC', 'yyyy G', utc(-43, 0, 1)], ['0010 BC', 'yyyy G', utc(-9, 0, 1)],
+    // ISODay (i/ii/iii), LocalDay (e/ee/eee), StandAloneLocalDay (c/cc/ccc), Day (E/EEE/EEEE)
+    ['0', 'i', 'NaN'], ['00', 'ii', 'NaN'], ['8', 'i', 'NaN'], ['08', 'ii', 'NaN'],
+    ['1', 'i', utc(2024, 5, 10)], ['01', 'ii', utc(2024, 5, 10)],
+    ['7', 'i', utc(2024, 5, 16)], ['07', 'ii', utc(2024, 5, 16)],
+    ['0', 'e', 'NaN'], ['00', 'ee', 'NaN'], ['8', 'e', 'NaN'], ['08', 'ee', 'NaN'],
+    ['1', 'e', utc(2024, 5, 9)], ['07', 'ee', utc(2024, 5, 15)],
+    ['0', 'c', 'NaN'], ['00', 'cc', 'NaN'], ['8', 'c', 'NaN'], ['08', 'cc', 'NaN'],
+    ['1', 'c', utc(2024, 5, 9)], ['07', 'cc', utc(2024, 5, 15)],
+    ['Mon', 'EEE', utc(2024, 5, 10)], ['Monday', 'EEEE', utc(2024, 5, 10)],
+    ['Sun', 'EEE', utc(2024, 5, 9)], ['Sunday', 'EEEE', utc(2024, 5, 9)],
+    // ISOWeek (I/II), LocalWeek (w/ww)
+    ['0', 'I', 'NaN'], ['00', 'II', 'NaN'], ['54', 'I', 'NaN'], ['54', 'II', 'NaN'],
+    ['1', 'I', utc(2024, 0, 1)], ['01', 'II', utc(2024, 0, 1)],
+    ['0', 'w', 'NaN'], ['00', 'ww', 'NaN'], ['54', 'w', 'NaN'], ['54', 'ww', 'NaN'],
+    ['1', 'w', utc(2024, 0, 1)], ['01', 'ww', utc(2024, 0, 1)],
+    // ExtendedYear (u/uuuu), ISOWeekYear (R/RR/RRRR), LocalWeekYear (Y/YY/YYYY), Year (y/yyyy)
+    ['-0001', 'uuuu', utc(-1, 0, 1)], ['-0005', 'uuuu', utc(-5, 0, 1)], ['2024', 'uuuu', utc(2024, 0, 1)],
+    ['2024', 'RRRR', utc(2024, 0, 1)], ['2025', 'RRRR', utc(2024, 11, 30)],
+    ['2025', 'YYYY', utc(2024, 11, 29)], ['2024', 'YYYY', utc(2023, 11, 31)],
+    ['2024', 'yyyy', utc(2024, 0, 1)], ['2025', 'yyyy', utc(2025, 0, 1)],
+    ['0000', 'yyyy', 'NaN'], ['0000', 'y', 'NaN'],
+    // ISOTimezone (x/xx/xxx) & ISOTimezoneWithZ (X/XX/XXX)
+    ['2024-06-15T12:00:00Z', "yyyy-MM-dd'T'HH:mm:ssX", utc(2024, 5, 15, 12, 0)],
+    ['2024-06-15T12:00:00Z', "yyyy-MM-dd'T'HH:mm:ssXX", utc(2024, 5, 15, 12, 0)],
+    ['2024-06-15T12:00:00+0530', "yyyy-MM-dd'T'HH:mm:ssXX", utc(2024, 5, 15, 6, 30)],
+    ['2024-06-15T12:00:00-05:45', "yyyy-MM-dd'T'HH:mm:ssXXX", utc(2024, 5, 15, 17, 45)],
+    ['2024-06-15T12:00:00+0000', "yyyy-MM-dd'T'HH:mm:ssxx", utc(2024, 5, 15, 12, 0)],
+    ['2024-06-15T12:00:00+05:30', "yyyy-MM-dd'T'HH:mm:ssxxx", utc(2024, 5, 15, 6, 30)],
+    ['2024-06-15T12:00:00Z', "yyyy-MM-dd'T'HH:mm:ssx", 'NaN'],
+    ['2024-06-15T12:00:00Z', "yyyy-MM-dd'T'HH:mm:ssxx", 'NaN'],
+    ['2024-06-15T12:00:00+2500', "yyyy-MM-dd'T'HH:mm:ssXX", 'NaN'],
+    ['2024-06-15T12:00:00+0560', "yyyy-MM-dd'T'HH:mm:ssXX", 'NaN'],
+  ];
+  for (const [text, pattern, expected] of cases) add(text, pattern, ref, expected);
   return [...new Set(assertions)];
 }
