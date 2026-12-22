@@ -428,3 +428,59 @@ export function coreExtraContractAssertions(helper: string): string[] {
   }
   return [...new Set(assertions)];
 }
+
+
+export function parserContractAssertions(helper: string): string[] {
+  const assertions: string[] = [];
+  if (helper !== 'parse') return assertions;
+  const add = (text: string, pattern: string, refMs: number, expected: number | 'NaN') => {
+    const expr = `+parse(${JSON.stringify(text)}, ${JSON.stringify(pattern)}, new UTCDate(${refMs}))`;
+    assertions.push(expected === 'NaN' ? `expect(${expr}).toBeNaN();` : `expect(${expr}).toBe(${expected});`);
+  };
+  for (const year of [2024, 2025]) {
+    const ref = utc(year, 5, 15);
+    const cases: [string, string, number | 'NaN'][] = [
+      // Hour0to23 (H/HH) & Hour1To24 (k/kk)
+      ['0', 'H', utc(year, 5, 15, 0)], ['23', 'HH', utc(year, 5, 15, 23)],
+      ['24', 'HH', 'NaN'], ['00', 'kk', 'NaN'], ['24', 'kk', utc(year, 5, 15, 0)],
+      ['01', 'kk', utc(year, 5, 15, 1)], ['12', 'k', utc(year, 5, 15, 12)], ['25', 'kk', 'NaN'],
+      // Minute (m/mm) & Second (s/ss)
+      ['0', 'm', utc(year, 5, 15, 0, 0)], ['59', 'mm', utc(year, 5, 15, 0, 59)], ['60', 'mm', 'NaN'],
+      ['0', 's', utc(year, 5, 15, 0, 0, 0)], ['59', 'ss', utc(year, 5, 15, 0, 0, 59)], ['60', 'ss', 'NaN'],
+      // Month (M/MM/MMM) & StandAloneMonth (L/LL)
+      ['00', 'MM', 'NaN'], ['13', 'MM', 'NaN'], ['01', 'MM', utc(year, 0, 15)], ['12', 'MM', utc(year, 11, 15)],
+      ['00', 'LL', 'NaN'], ['13', 'LL', 'NaN'], ['02', 'LL', utc(year, 1, 15)], ['11', 'LL', utc(year, 10, 15)],
+      ['Jan', 'MMM', utc(year, 0, 15)], ['Dec', 'MMM', utc(year, 11, 15)],
+      // Quarter (Q/QQ) & StandAloneQuarter (q/qq)
+      ['0', 'Q', 'NaN'], ['5', 'Q', 'NaN'], ['1', 'Q', utc(year, 0, 1)], ['4', 'QQ', utc(year, 9, 1)],
+      ['0', 'q', 'NaN'], ['5', 'q', 'NaN'], ['2', 'q', utc(year, 3, 1)], ['3', 'qq', utc(year, 6, 1)],
+      // AMPM (a), AMPMMidnight (b), DayPeriod (B), Era (G)
+      ['AM', 'a', utc(year, 5, 15, 0)], ['PM', 'a', utc(year, 5, 15, 12)],
+      ['midnight', 'b', utc(year, 5, 15, 0)], ['noon', 'b', utc(year, 5, 15, 12)],
+      ['in the morning', 'B', utc(year, 5, 15, 9)], ['in the evening', 'B', utc(year, 5, 15, 19)],
+      ['at night', 'B', utc(year, 5, 15, 2)], ['in the afternoon', 'B', utc(year, 5, 15, 14)],
+      ['2024 AD', 'yyyy G', utc(2024, 0, 1)], ['0044 BC', 'yyyy G', utc(-43, 0, 1)],
+      // ISODay (i/ii), LocalDay (e/ee), StandAloneLocalDay (c/cc), Day (E/EEE)
+      ['0', 'i', 'NaN'], ['8', 'i', 'NaN'], ['1', 'i', utc(year, 5, 10)], ['7', 'ii', utc(year, 5, 16)],
+      ['0', 'e', 'NaN'], ['8', 'e', 'NaN'], ['0', 'c', 'NaN'], ['8', 'c', 'NaN'],
+      // ISOWeek (I/II), LocalWeek (w/ww)
+      ['0', 'I', 'NaN'], ['54', 'II', 'NaN'], ['1', 'II', utc(year, 0, 1)],
+      ['0', 'w', 'NaN'], ['54', 'ww', 'NaN'], ['1', 'ww', utc(year, 0, 1)],
+      // ExtendedYear (u/uuuu), ISOWeekYear (R/RR), LocalWeekYear (Y/YY), Year (y/yyyy)
+      ['-0001', 'uuuu', utc(-1, 0, 1)], ['2024', 'uuuu', utc(2024, 0, 1)],
+      ['2024', 'RRRR', utc(2024, 0, 1)], ['2025', 'YYYY', utc(2024, 11, 29)],
+      ['2024', 'yyyy', utc(2024, 0, 1)], ['0000', 'yyyy', 'NaN'],
+      // ISOTimezone (x/xx/xxx) & ISOTimezoneWithZ (X/XX/XXX)
+      ['2024-06-15T12:00:00Z', "yyyy-MM-dd'T'HH:mm:ssX", utc(2024, 5, 15, 12, 0)],
+      ['2024-06-15T12:00:00+0530', "yyyy-MM-dd'T'HH:mm:ssXX", utc(2024, 5, 15, 6, 30)],
+      ['2024-06-15T12:00:00-05:45', "yyyy-MM-dd'T'HH:mm:ssXXX", utc(2024, 5, 15, 17, 45)],
+      ['2024-06-15T12:00:00+0000', "yyyy-MM-dd'T'HH:mm:ssxx", utc(2024, 5, 15, 12, 0)],
+      ['2024-06-15T12:00:00+05:30', "yyyy-MM-dd'T'HH:mm:ssxxx", utc(2024, 5, 15, 6, 30)],
+      ['2024-06-15T12:00:00Z', "yyyy-MM-dd'T'HH:mm:ssx", 'NaN'],
+      ['2024-06-15T12:00:00+2500', "yyyy-MM-dd'T'HH:mm:ssXX", 'NaN'],
+      ['2024-06-15T12:00:00+0560', "yyyy-MM-dd'T'HH:mm:ssXX", 'NaN'],
+    ];
+    for (const [text, pattern, expected] of cases) add(text, pattern, ref, expected);
+  }
+  return [...new Set(assertions)];
+}

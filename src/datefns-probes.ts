@@ -4,7 +4,7 @@ import type { LocalInvestigationItem } from './local-investigation.ts';
 import { verificationEnv } from './verification-runtime.ts';
 import { vitestReporterSource } from './vitest-reporter.ts';
 import { atomicWrite, digest, withScratch } from './workflow-store.ts';
-import { calendarContractAssertions, coreExtraContractAssertions, tokenContractAssertions } from './datefns-followup-probes.ts';
+import { calendarContractAssertions, coreExtraContractAssertions, parserContractAssertions, tokenContractAssertions } from './datefns-followup-probes.ts';
 import { runDateFnsProcess } from './datefns-process.ts';
 
 const hour = 3600;
@@ -441,7 +441,7 @@ export function dateFnsCaseKey(assertion: string): string {
 
 export async function discoverDateFnsWitnesses(
   items: readonly LocalInvestigationItem[], repositoryPath: string, signal: AbortSignal, directory?: string,
-  { variants = false, monthDays = false, calendar = false, tokens = false, coreExtra = false, readOnly = false, retryErrors = false } = {},
+  { variants = false, monthDays = false, calendar = false, tokens = false, coreExtra = false, parsers = false, readOnly = false, retryErrors = false } = {},
 ): Promise<LocalInvestigationItem[]> {
   const pending = items.filter(item => !item.witness.length || !item.heldOut.length);
   if (!pending.length) return [...items];
@@ -449,12 +449,13 @@ export async function discoverDateFnsWitnesses(
   if (pending.some(item => item.target.revision !== target.revision || item.target.id !== 'date-fns')) {
     throw new Error('Mixed date-fns probe targets');
   }
-  const groupName = (item: LocalInvestigationItem) => tokens ? item.target.mutation.path : helperName(item);
+  const groupName = (item: LocalInvestigationItem) => (tokens || parsers) ? item.target.mutation.path : helperName(item);
   const groups = new Map(pending.map(item => [groupName(item), helperName(item)]));
   const corpus = Object.fromEntries([...groups].map(([group, helper]) => [
     group, calendar ? calendarContractAssertions(helper) :
-      tokens ? tokenContractAssertions(helper) : coreExtra ? coreExtraContractAssertions(helper) : monthDays ? monthDayAssertions() :
-        [...new Set([...assertionsFor(helper), ...(variants ? variantAssertions(helper) : [])])],
+      tokens ? tokenContractAssertions(helper) : parsers ? parserContractAssertions(helper) :
+        coreExtra ? coreExtraContractAssertions(helper) : monthDays ? monthDayAssertions() :
+          [...new Set([...assertionsFor(helper), ...(variants ? variantAssertions(helper) : [])])],
   ]));
   const identity = digest(JSON.stringify({ corpus, targets: pending.map(item => item.target), node: process.version, icu: process.versions.icu }));
   const file = 'datefns-probes.json';
