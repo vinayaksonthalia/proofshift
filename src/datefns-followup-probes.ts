@@ -130,6 +130,23 @@ export function calendarContractAssertions(helper: string): string[] {
       }
     }
   }
+  if (helper === 'milliseconds') {
+    const daysInYear = 365.2425;
+    for (const sign of [-1, 1]) {
+      for (const [duration, expected] of [
+        [{ years: sign * 1 }, Math.trunc(sign * daysInYear * day)],
+        [{ years: sign * 2 }, Math.trunc(sign * 2 * daysInYear * day)],
+        [{ months: sign * 3 }, Math.trunc(sign * 3 * (daysInYear / 12) * day)],
+        [{ weeks: sign * 2 }, sign * 2 * 7 * day],
+        [{ days: sign * 5 }, sign * 5 * day],
+        [{ hours: sign * 2 }, sign * 2 * hour],
+        [{ minutes: sign * 5 }, sign * 5 * 60_000],
+        [{ years: sign * 1, hours: sign * 3, minutes: sign * 15 }, Math.trunc((sign * daysInYear * day) + sign * (3 * hour + 15 * 60_000))],
+      ] as const) {
+        add(`milliseconds(${JSON.stringify(duration)})`, expected);
+      }
+    }
+  }
   return [...new Set(assertions)];
 }
 
@@ -153,6 +170,9 @@ export function tokenContractAssertions(helper: string): string[] {
         ['2024-04-31', 'yyyy-MM-dd', Number.NaN], ['2025-06-31', 'yyyy-MM-dd', Number.NaN],
         ['2024-02-29T00:15:00+054530', "yyyy-MM-dd'T'HH:mm:ssXXXX", utc(2024, 1, 28, 18, 29, 30)],
         ['2025-08-01T23:59:00-033015', "yyyy-MM-dd'T'HH:mm:ssXXXX", utc(2025, 7, 2, 3, 29, 15)],
+        ['0', 'K', utc(year, 5, 15, 0)], ['11', 'KK', utc(year, 5, 15, 11)],
+        ['12', 'KK', Number.NaN], ['00', 'KK', utc(year, 5, 15, 0)],
+        ['11 PM', 'KK a', utc(year, 5, 15, 23)], ['00 PM', 'KK a', utc(year, 5, 15, 12)],
       ] as const) {
         const expr = `+parse(${JSON.stringify(text)}, ${JSON.stringify(pattern)}, ${ref})`;
         if (Number.isNaN(expected)) assertions.push(`expect(${expr}).toBeNaN();`);

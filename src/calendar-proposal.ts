@@ -12,6 +12,7 @@ const results = {
   eachQuarterOfInterval: ['epochs'],
   eachYearOfInterval: ['epochs'],
   intervalToDuration: ['years', 'months', 'days', 'hours', 'minutes', 'seconds'],
+  milliseconds: ['value'],
   formatDistance: ['value'],
   formatDistanceStrict: ['value'],
   formatRelative: ['value'],
@@ -79,6 +80,7 @@ function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec):
     getOverlappingDaysInIntervals: ['interval', 'interval'],
     eachMonthOfInterval: ['interval'], eachQuarterOfInterval: ['interval'], eachYearOfInterval: ['interval'],
     intervalToDuration: ['interval'],
+    milliseconds: ['duration'],
     formatDistance: ['date', 'date'], formatDistanceStrict: ['date', 'date'], intlFormatDistance: ['date', 'date'],
     formatRelative: ['date', 'date'], differenceInMonths: ['date', 'date'],
   };
@@ -113,6 +115,16 @@ function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec):
         return { rendered: undefined, reason: 'invalid_datefns_args' };
       }
       rendered.push(JSON.stringify(arg));
+    } else if (kind === 'duration') {
+      if (!arg || typeof arg !== 'object' || Array.isArray(arg) ||
+          !Object.keys(arg).length || !Object.entries(arg).every(([key, value]) =>
+            ['years','months','weeks','days','hours','minutes','seconds'].includes(key) &&
+            typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0) && Math.abs(value) <= 10_000)) {
+        return { rendered: undefined, reason: 'invalid_datefns_args' };
+      }
+      const canonical = JSON.stringify(Object.fromEntries(Object.entries(arg).sort(([a], [b]) => a.localeCompare(b))));
+      rendered.push(canonical);
+      heldOutMarkers.push(canonical);
     } else if (kind === 'text' && typeof arg === 'string' && arg) {
       rendered.push(JSON.stringify(arg));
       if (index === 0) heldOutMarkers.push(arg);
@@ -179,7 +191,7 @@ export function evaluateCalendarProposal(answer: unknown, spec: CalendarSpec): C
   }
   const expectedType = result === 'epoch' || result === 'day' ||
     ['years','months','days','hours','minutes','seconds'].includes(result) ||
-    ['differenceInMonths','differenceInBusinessDays','getOverlappingDaysInIntervals'].includes(api) ? 'number' :
+    ['differenceInMonths','differenceInBusinessDays','getOverlappingDaysInIntervals','milliseconds'].includes(api) ? 'number' :
     result === 'invalid-date' || api === 'isValid' ? 'boolean' : 'string';
   if (typeof expected !== expectedType || !literal(expected) || (result === 'invalid-date' && expected !== true)) {
     return { proposal: undefined, reason: 'expected_type_mismatch' };

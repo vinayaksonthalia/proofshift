@@ -64,7 +64,7 @@ test('holding out a reversed date pair requires a different input', () => {
 test('follow-up corpora describe distinct documented input cases with syntactically valid assertions', () => {
   for (const [build, names] of [
     [calendarContractAssertions, ['addMonths', 'differenceInBusinessDays', 'set', 'eachMonthOfInterval',
-      'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration', 'getOverlappingDaysInIntervals']],
+      'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration', 'milliseconds', 'getOverlappingDaysInIntervals']],
     [tokenContractAssertions, ['parse', 'format']],
   ] as const) {
     for (const helper of names) {

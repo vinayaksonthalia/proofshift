@@ -167,3 +167,16 @@ test('evaluateCalendarProposal returns all sanitized rejection reason codes whil
   assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00Z', {}, {}], result: 'epoch', expected: 1 }), dateSpec).reason, 'invalid_datefns_args');
   assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'format', args: ['not-a-date', 'YYYY'], result: 'value', expected: '2024' }), legacySpec).reason, 'invalid_legacy_args');
 });
+
+test('validates milliseconds duration proposals strictly and rejects held-out overlap or unknown keys', () => {
+  const dateFns = { utcDate: false, tzDate: false, tz: false };
+  const spec = { apis: ['milliseconds'] as const, dateFns, heldOut: ['expect(milliseconds({"years":-1})).toBe(-31556952000);'] };
+  const valid = evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ years: -2 }], result: 'value', expected: -63113904000 }), spec);
+  assert.equal(valid.reason, undefined);
+  assert.deepEqual(valid.proposal, { statements: ['expect(milliseconds({"years":-2})).toBe(-63113904000);'], async: false });
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ years: -1 }], result: 'value', expected: -31556952000 }), spec).reason, 'held_out_overlap');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ eval: 1 }], result: 'value', expected: 1 }), spec).reason, 'invalid_datefns_args');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{}], result: 'value', expected: 0 }), spec).reason, 'invalid_datefns_args');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ seconds: 10001 }], result: 'value', expected: 1 }), spec).reason, 'invalid_datefns_args');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ years: 1 }], result: 'epoch', expected: 1 }), spec).reason, 'disallowed_result');
+});

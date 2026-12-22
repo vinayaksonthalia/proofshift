@@ -32,7 +32,7 @@ export function dateChallengerContext(target: ChallengerContract['target'], work
     ? (['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'set', 'format',
       'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths',
       'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'eachMonthOfInterval',
-      'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration'] as const)
+      'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration', 'milliseconds'] as const)
       .filter(api => path === `pkgs/core/src/${api}/test.ts` && importedFrom(api, '\\./index\\.ts'))
     : (['parse', 'format', 'isValid', 'preparse'] as const).filter(api => importedFrom(api, '@/index\\.ts'));
   const { path: sourcePath, line, before, after } = target.mutation;
@@ -83,8 +83,8 @@ function extractJsDocContract(header: string, maxChars: number): string | undefi
 
 function dateFnsResultHint(apis: readonly CalendarApi[]): string {
   const hints: string[] = [];
-  if (apis.some(a => ['format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInBusinessDays', 'getOverlappingDaysInIntervals'].includes(a))) {
-    hints.push('value for formatting or numeric differences/overlap');
+  if (apis.some(a => ['format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'milliseconds'].includes(a))) {
+    hints.push('value for formatting or numeric differences/overlap/milliseconds');
   }
   if (apis.some(a => ['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'set'].includes(a))) {
     hints.push('epoch, iso or invalid-date for Date results');
@@ -113,6 +113,7 @@ function dateFnsArgHint(apis: readonly CalendarApi[]): string {
     shapes.push('({ start, end }, options?)');
   }
   if (apis.includes('getOverlappingDaysInIntervals')) shapes.push('(intervalA, intervalB)');
+  if (apis.includes('milliseconds')) shapes.push('milliseconds(durationObject)');
   return 'Date args: epoch ms integer or explicit-offset ISO string. Signatures: ' + shapes.join('; ') + '.';
 }
 
