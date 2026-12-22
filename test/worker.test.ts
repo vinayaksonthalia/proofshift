@@ -417,3 +417,22 @@ test("supports ordered free fallback chains, rejects duplicates, and stops clean
     [{ status: "failed", durationMs: 1000, reason: "provider_unavailable" }],
   ));
 });
+
+test("attaches sanitized policyReason on calendar assertion_policy_rejected without leaking raw answer", async context => {
+  const calendarTest = {
+    path: "fixture.txt",
+    title: "calendar policy test",
+    testFunction: "test" as const,
+    apis: ["parseISO" as const],
+    heldOut: [],
+  };
+  const leaked = JSON.stringify({ api: "eval", args: [sentinel], result: "iso", expected: "2024-01-01T00:00:00.000Z" });
+  const options = setup(context, { ...validReceipt, final_text: leaked }, 0, true);
+  initFixture(options.workspacePath);
+  const result = await runTirion({ ...options, calendarTest });
+  assert.equal(result.status, "failed");
+  assert.equal(result.reason, "assertion_policy_rejected");
+  assert.equal(result.policyReason, "disallowed_api");
+  assert.ok(!JSON.stringify(result).includes(sentinel));
+  assert.ok(!JSON.stringify(result).includes("eval"));
+});

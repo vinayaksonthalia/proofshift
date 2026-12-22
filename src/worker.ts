@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, lstatSync, mkdtempSync, realpathSync, rmSync, statSync, readFileSync, writeFileSync } from "node:fs";
 import { checkOffsetExpression, offsetSpan } from "./offset-expression.ts";
-import { calendarProposal, type CalendarSpec } from "./calendar-proposal.ts";
+import { evaluateCalendarProposal, type CalendarPolicyReason, type CalendarSpec } from "./calendar-proposal.ts";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 import {
@@ -40,6 +40,7 @@ export interface TirionReceipt {
   outputTokens?: number;
   estimatedUsdMicros?: number;
   reason?: string;
+  policyReason?: CalendarPolicyReason;
   errorCategory?: TirionErrorCategory;
   retryAfterMs?: number;
   sandbox?: "omega-confined";
@@ -464,19 +465,25 @@ function appendGeneratedTest(root: string, spec: NonNullable<TirionOptions["test
   return true;
 }
 
-function appendCalendarTest(root: string, spec: NonNullable<TirionOptions["calendarTest"]>, answer: unknown): boolean {
-  const proposal = calendarProposal(answer, spec);
-  if (!proposal) return false;
+function appendCalendarTest(
+  root: string,
+  spec: NonNullable<TirionOptions["calendarTest"]>,
+  answer: unknown,
+): { applied: boolean; policyReason?: CalendarPolicyReason } {
+  const { proposal, reason } = evaluateCalendarProposal(answer, spec);
+  if (!proposal) return { applied: false, ...(reason ? { policyReason: reason } : {}) };
   const path = trackedFile(root, spec.path);
   const source = readFileSync(path, "utf8");
-  if (!source.endsWith("\n") || source.includes(JSON.stringify(spec.title)) || source.includes("'" + spec.title + "'")) return false;
+  if (!source.endsWith("\n") || source.includes(JSON.stringify(spec.title)) || source.includes("'" + spec.title + "'")) {
+    return { applied: false };
+  }
   appendFileSync(path, "\n" + [
     `${spec.testFunction}(${JSON.stringify(spec.title)}, ${proposal.async ? "async " : ""}() => {`,
     ...proposal.statements.map(line => "  " + line),
     "});",
     "",
   ].join("\n"));
-  return true;
+  return { applied: true };
 }
 
 function replaceGeneratedOffset(root: string, spec: NonNullable<TirionOptions["offsetLine"]>, answer: unknown): boolean {
@@ -647,13 +654,28 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
       if (success && outerSandboxVerified && finished.status === "succeeded" && result.exitCode === 0) {
         if (proposal) {
           const answer: unknown = parsed?.final_text;
-          const applied = options.testAppend
-            ? appendGeneratedTest(root, options.testAppend, answer)
-            : options.calendarTest ? appendCalendarTest(root, options.calendarTest, answer)
-              : options.regexLine ? replaceGeneratedRegex(root, options.regexLine, answer)
-              : options.offsetLine ? replaceGeneratedOffset(root, options.offsetLine, answer)
-              : applyGeneratedPatch(root, home, options.patchPaths!, answer);
-          if (!applied) return { ...base, reason: assertion ? "assertion_policy_rejected" : "invalid_patch" };
+          let policyReason: CalendarPolicyReason | undefined;
+          let applied: boolean;
+          if (options.testAppend) {
+            applied = appendGeneratedTest(root, options.testAppend, answer);
+          } else if (options.calendarTest) {
+            const calendarResult = appendCalendarTest(root, options.calendarTest, answer);
+            applied = calendarResult.applied;
+            policyReason = calendarResult.policyReason;
+          } else if (options.regexLine) {
+            applied = replaceGeneratedRegex(root, options.regexLine, answer);
+          } else if (options.offsetLine) {
+            applied = replaceGeneratedOffset(root, options.offsetLine, answer);
+          } else {
+            applied = applyGeneratedPatch(root, home, options.patchPaths!, answer);
+          }
+          if (!applied) {
+            return {
+              ...base,
+              reason: assertion ? "assertion_policy_rejected" : "invalid_patch",
+              ...(policyReason ? { policyReason } : {}),
+            };
+          }
         }
         return { ...base, status: "succeeded", ...(assertion ? { authoredTest: "json-proposal-v1" } : {}) };
       }
