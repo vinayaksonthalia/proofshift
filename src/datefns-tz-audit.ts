@@ -114,15 +114,22 @@ export async function screenDateFnsTz(
 
 function validateAllowedDir(inputPath: string, label: string): string {
   if (!inputPath || inputPath.includes('\0')) throw new Error(`Invalid ${label}`);
-  const roots = [process.cwd(), '/tmp', realpathSync(process.cwd()), realpathSync('/tmp')];
+  const cwdRoot = realpathSync(process.cwd());
+  const tmpRoot = realpathSync('/tmp');
   const candidate = resolve(inputPath);
-  const inAnyRoot = (target: string) => roots.some(root => {
-    const rel = relative(root, target);
-    return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-  });
-  if (!inAnyRoot(candidate)) throw new Error(`${label} escapes allowed roots`);
+  const relCwd = relative(cwdRoot, candidate);
+  const relTmp = relative(tmpRoot, candidate);
+  const relRawTmp = relative('/tmp', candidate);
+  const inCwd = relCwd !== '..' && !relCwd.startsWith(`..${sep}`) && !isAbsolute(relCwd);
+  const inTmp = relTmp !== '..' && !relTmp.startsWith(`..${sep}`) && !isAbsolute(relTmp);
+  const inRawTmp = relRawTmp !== '..' && !relRawTmp.startsWith(`..${sep}`) && !isAbsolute(relRawTmp);
+  if (!inCwd && !inTmp && !inRawTmp) throw new Error(`${label} escapes allowed roots`);
   const realCandidate = realpathSync(candidate);
-  if (!inAnyRoot(realCandidate)) throw new Error(`${label} escapes allowed roots`);
+  const realRelCwd = relative(cwdRoot, realCandidate);
+  const realRelTmp = relative(tmpRoot, realCandidate);
+  const realInCwd = realRelCwd !== '..' && !realRelCwd.startsWith(`..${sep}`) && !isAbsolute(realRelCwd);
+  const realInTmp = realRelTmp !== '..' && !realRelTmp.startsWith(`..${sep}`) && !isAbsolute(realRelTmp);
+  if (!realInCwd && !realInTmp) throw new Error(`${label} escapes allowed roots`);
   const info = lstatSync(realCandidate);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Invalid ${label}`);
   return realCandidate;
