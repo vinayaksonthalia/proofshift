@@ -564,7 +564,9 @@ export function coreWave2ContractAssertions(helper: string): string[] {
       [23, 55, 0, `{ nearestTo: 15, in: tz('UTC') }`, 24, 0],
     ] as const) add(`+roundToNearestMinutes(${plain(utc(2024, 5, 15, h, m, s))}, ${opts})`, utc(2024, 5, 15, eh, em, 0));
     assertions.push(`expect(+roundToNearestMinutes(${plain(utc(2024, 5, 15, 12, 10))}, { nearestTo: 0, in: tz('UTC') })).toBeNaN();`);
+    assertions.push(`expect(+roundToNearestMinutes(${plain(utc(2024, 5, 16, 12, 10))}, { nearestTo: 0, in: tz('UTC') })).toBeNaN();`);
     assertions.push(`expect(+roundToNearestMinutes(${plain(utc(2024, 5, 15, 12, 10))}, { nearestTo: 31, in: tz('UTC') })).toBeNaN();`);
+    assertions.push(`expect(+roundToNearestMinutes(${plain(utc(2024, 5, 16, 12, 10))}, { nearestTo: 32, in: tz('UTC') })).toBeNaN();`);
   }
   if (helper === 'roundToNearestHours') {
     for (const [d, h, m, opts, ed, eh] of [
@@ -578,7 +580,9 @@ export function coreWave2ContractAssertions(helper: string): string[] {
       [15, 22, 0, `{ nearestTo: 6, in: tz('UTC') }`, 16, 0],
     ] as const) add(`+roundToNearestHours(${plain(utc(2024, 5, d, h, m))}, ${opts})`, utc(2024, 5, ed, eh, 0));
     assertions.push(`expect(+roundToNearestHours(${plain(utc(2024, 5, 15, 12, 0))}, { nearestTo: 0, in: tz('UTC') })).toBeNaN();`);
+    assertions.push(`expect(+roundToNearestHours(${plain(utc(2024, 5, 16, 12, 0))}, { nearestTo: 0, in: tz('UTC') })).toBeNaN();`);
     assertions.push(`expect(+roundToNearestHours(${plain(utc(2024, 5, 15, 12, 0))}, { nearestTo: 13, in: tz('UTC') })).toBeNaN();`);
+    assertions.push(`expect(+roundToNearestHours(${plain(utc(2024, 5, 16, 12, 0))}, { nearestTo: 14, in: tz('UTC') })).toBeNaN();`);
   }
   if (helper === 'closestTo' || helper === 'closestIndexTo') {
     const b = utc(2024, 5, 15, 12);
@@ -591,19 +595,21 @@ export function coreWave2ContractAssertions(helper: string): string[] {
       [0, [100], 100, 0],
       [-5, [-20, -6, 0], -6, 1],
       [7, [1, 4, 9, 15], 9, 2],
+      [20, [18, 22, 25], 18, 0],
     ] as const) {
       const arr = `[${list.map(o => plain(b + o * hour)).join(', ')}]`;
       add(`${wrap(b + targetOff * hour)}${arr})`, exp(b + winOff * hour, winIdx));
     }
     assertions.push(`expect(${wrap(b)}[])).toBeUndefined();`);
-    assertions.push(`expect(${helper === 'closestTo' ? '+' : ''}${helper}(new Date(NaN), [${plain(b)}])).${helper === 'closestTo' ? 'toBeNaN()' : 'toBeNaN()'};`);
+    assertions.push(`expect(${helper === 'closestTo' ? '+' : ''}${helper}(new Date(NaN), [${plain(b)}])).toBeNaN();`);
   }
   if (helper === 'parseJSON') {
     for (const [text, expected] of [
       ['2024-06-15T12:30:45.123Z', Date.parse('2024-06-15T12:30:45.123Z')],
       ['2024-06-15T12:30:45Z', Date.parse('2024-06-15T12:30:45Z')],
       ['2024-06-15T12:30:45+05:30', Date.parse('2024-06-15T07:00:45Z')],
-      ['2024-06-15T12:30:45-04:00', Date.parse('2024-06-15T16:30:45Z')],
+      ['2024-06-15T12:30:45-04:45', Date.parse('2024-06-15T17:15:45Z')],
+      ['2024-06-15T12:30:45+09:15', Date.parse('2024-06-15T03:15:45Z')],
       ['2024-06-15 12:30:45.5Z', Date.parse('2024-06-15T12:30:45.500Z')],
       ['2024-06-15T12:30:45.123456Z', Date.parse('2024-06-15T12:30:45.123Z')],
       ['2024-02-29T00:00:00Z', Date.parse('2024-02-29T00:00:00Z')],
@@ -631,21 +637,25 @@ export function coreWave2ContractAssertions(helper: string): string[] {
   }
   if (helper === 'compareAsc' || helper === 'compareDesc') {
     const sign = helper === 'compareAsc' ? 1 : -1;
-    const b = utc(2024, 5, 15, 12);
-    for (const [o1, o2, ord] of [
-      [0, 1, -1], [1, 0, 1], [0, 0, 0], [-5, 5, -1], [5, -5, 1], [100, 99, 1],
-    ] as const) add(`${helper}(${plain(b + o1 * day)}, ${plain(b + o2 * day)})`, ord === 0 ? 0 : ord * sign);
+    const b = utc(2024, 5, 10, 12);
+    for (const [base, o1, o2, ord] of [
+      [0, 0, 1, -1], [10, 1, 0, 1], [20, 0, 0, 0],
+      [30, -5, 5, -1], [40, 5, -5, 1], [50, 100, 99, 1],
+      [60, 2, 2, 0], [70, 0, 3, -1], [80, 4, 1, 1],
+    ] as const) add(`${helper}(${plain(b + (base + o1) * day)}, ${plain(b + (base + o2) * day)})`, ord === 0 ? 0 : ord * sign);
     assertions.push(`expect(${helper}(new Date(NaN), ${plain(b)})).toBeNaN();`);
     assertions.push(`expect(${helper}(${plain(b)}, new Date(NaN))).toBeNaN();`);
   }
   if (helper === 'isWithinInterval') {
-    const b = utc(2024, 5, 10, 12);
-    for (const [t, s, e, expected] of [
-      [10, 10, 15, true], [15, 10, 15, true], [12, 10, 15, true],
-      [9, 10, 15, false], [16, 10, 15, false],
-      [12, 15, 10, true], [10, 15, 10, true], [15, 15, 10, true],
-      [9, 15, 10, false], [16, 15, 10, false],
-    ] as const) add(`isWithinInterval(${plain(b + (t - 10) * day)}, ${interval(plain(b + (s - 10) * day), plain(b + (e - 10) * day))})`, expected);
+    for (const [baseDay, t, s, e, expected] of [
+      [1, 10, 10, 15, true], [2, 15, 10, 15, true], [3, 12, 10, 15, true],
+      [4, 9, 10, 15, false], [5, 16, 10, 15, false],
+      [6, 12, 15, 10, true], [7, 10, 15, 10, true], [8, 15, 15, 10, true],
+      [9, 9, 15, 10, false], [10, 16, 15, 10, false],
+    ] as const) {
+      const b = utc(2024, 3, baseDay, 12);
+      add(`isWithinInterval(${plain(b + (t - 10) * day)}, ${interval(plain(b + (s - 10) * day), plain(b + (e - 10) * day))})`, expected);
+    }
   }
   if (helper === 'isLeapYear') {
     for (const [y, expected] of [
@@ -698,16 +708,22 @@ export function coreWave2ContractAssertions(helper: string): string[] {
       [2024, 0, 1, 2025, 0, 1, -1],
       [2027, 0, 3, 2026, 0, 1, 0],
       [2027, 0, 4, 2026, 0, 1, 1],
+      [2026, 0, 5, 2026, 0, 5, 0],
+      [2023, 5, 15, 2023, 5, 15, 0],
     ] as const) add(`differenceInISOWeekYears(${zoned(utc(y1, m1, d1, 12))}, ${zoned(utc(y2, m2, d2, 12))})`, expected);
   }
   if (helper === 'setDay') {
     for (const [d, target, opts, ed] of [
       [12, 0, `{ in: tz('UTC') }`, 9],
-      [12, 6, `{ in: tz('UTC') }`, 15],
-      [12, 0, `{ weekStartsOn: 1, in: tz('UTC') }`, 16],
-      [12, 1, `{ weekStartsOn: 1, in: tz('UTC') }`, 10],
-      [12, 7, `{ in: tz('UTC') }`, 16],
-      [12, -1, `{ in: tz('UTC') }`, 8],
+      [13, 6, `{ in: tz('UTC') }`, 15],
+      [14, 0, `{ weekStartsOn: 1, in: tz('UTC') }`, 16],
+      [19, 1, `{ weekStartsOn: 1, in: tz('UTC') }`, 17],
+      [20, 7, `{ in: tz('UTC') }`, 23],
+      [21, -1, `{ in: tz('UTC') }`, 15],
+      [18, 0, `{ in: tz('UTC') }`, 16],
+      [17, 6, `{ weekStartsOn: 1, in: tz('UTC') }`, 22],
+      [22, 8, `{ in: tz('UTC') }`, 24],
+      [25, -2, `{ in: tz('UTC') }`, 21],
     ] as const) add(`+setDay(${plain(utc(2024, 5, d, 12))}, ${target}, ${opts})`, utc(2024, 5, ed, 12));
   }
   if (helper === 'setYear') {
