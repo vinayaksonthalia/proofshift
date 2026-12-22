@@ -201,6 +201,29 @@ export function dateFnsTzVerification(zones: readonly string[] = defaultTzMatrix
   };
 }
 
+function validateAllowedDir(inputPath: string, label: string): string {
+  if (!inputPath || inputPath.includes('\0')) throw new Error(`Invalid ${label}`);
+  const cwdRoot = realpathSync(process.cwd());
+  const tmpRoot = realpathSync('/tmp');
+  const candidate = resolve(inputPath);
+  const relCwd = relative(cwdRoot, candidate);
+  const relTmp = relative(tmpRoot, candidate);
+  const relRawTmp = relative('/tmp', candidate);
+  const inCwd = relCwd !== '..' && !relCwd.startsWith(`..${sep}`) && !isAbsolute(relCwd);
+  const inTmp = relTmp !== '..' && !relTmp.startsWith(`..${sep}`) && !isAbsolute(relTmp);
+  const inRawTmp = relRawTmp !== '..' && !relRawTmp.startsWith(`..${sep}`) && !isAbsolute(relRawTmp);
+  if (!inCwd && !inTmp && !inRawTmp) throw new Error(`${label} escapes allowed roots`);
+  const realCandidate = realpathSync(candidate);
+  const realRelCwd = relative(cwdRoot, realCandidate);
+  const realRelTmp = relative(tmpRoot, realCandidate);
+  const realInCwd = realRelCwd !== '..' && !realRelCwd.startsWith(`..${sep}`) && !isAbsolute(realRelCwd);
+  const realInTmp = realRelTmp !== '..' && !realRelTmp.startsWith(`..${sep}`) && !isAbsolute(realRelTmp);
+  if (!realInCwd && !realInTmp) throw new Error(`${label} escapes allowed roots`);
+  const info = lstatSync(realCandidate);
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Invalid ${label}`);
+  return realCandidate;
+}
+
 async function main() {
   const { values } = parseArgs({ options: {
     repo: { type: 'string' },
@@ -219,9 +242,11 @@ async function main() {
     return;
   }
   if (!values.repo || !values.tools || !values.pnpm) throw new Error('Missing configuration');
-  const repositoryPath = realpathSync(values.repo);
+  const allowedBase = realpathSync(process.cwd());
+  const repositoryPath = validateAllowedDir(values.repo, 'repository path');
+  const toolsPath = validateAllowedDir(values.tools, 'tools path');
   const excludeIds = values['exclude-ledger'] ? loadExhaustionLedger(values['exclude-ledger']) : new Set<string>();
-  const planned = planDateFnsTz(repositoryPath, values.tools, values.pnpm, excludeIds);
+  const planned = planDateFnsTz(repositoryPath, toolsPath, values.pnpm, excludeIds);
   const selected = values.only?.length ? planned.filter(item => values.only!.includes(item.candidate.candidateId)) : planned;
   if (!selected.length || values.only?.some(id => !selected.some(item => item.candidate.candidateId === id))) {
     throw new Error('Invalid @date-fns/tz candidate selection');
@@ -238,7 +263,6 @@ async function main() {
   const signal = new AbortController();
   process.once('SIGINT', () => signal.abort());
   process.once('SIGTERM', () => signal.abort());
-  const allowedBase = realpathSync(process.cwd());
   const directory = resolve(allowedBase, values.run);
   const rel = relative(allowedBase, directory);
   if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
