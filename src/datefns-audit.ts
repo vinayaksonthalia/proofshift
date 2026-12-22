@@ -27,10 +27,37 @@ function readScreenPlan(directory: string): ScreenPlan {
   return manifest;
 }
 
+export function loadExhaustionLedger(filePath: string): Set<string> {
+  const info = lstatSync(filePath);
+  if (!info.isFile() || info.size > 200_000) throw new Error('Invalid exhaustion ledger file');
+  const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid exhaustion ledger schema');
+  }
+  const record = parsed as Record<string, unknown>;
+  const lists: unknown[] = [];
+  if (Object.hasOwn(record, 'exhausted')) lists.push(record.exhausted);
+  if (Object.hasOwn(record, 'excludedPrior')) lists.push(record.excludedPrior);
+  if (Object.hasOwn(record, 'candidateIds')) lists.push(record.candidateIds);
+  if (!lists.length) throw new Error('Exhaustion ledger contains no candidate lists');
+  const ids = new Set<string>();
+  for (const list of lists) {
+    if (!Array.isArray(list)) throw new Error('Invalid exhaustion ledger candidate list');
+    for (const id of list) {
+      if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,127}$/.test(id)) {
+        throw new Error('Invalid exhaustion ledger candidate ID');
+      }
+      ids.add(id);
+    }
+  }
+  return ids;
+}
+
 async function main() {
   const { values } = parseArgs({ options: {
     repo: { type: 'string' }, tools: { type: 'string' }, pnpm: { type: 'string' },
     run: { type: 'string' }, only: { type: 'string', multiple: true }, exclude: { type: 'string', multiple: true },
+    'exclude-ledger': { type: 'string' },
     list: { type: 'boolean' },
     discover: { type: 'boolean' }, 'screen-only': { type: 'boolean' },
     'include-screen': { type: 'string', multiple: true },
@@ -42,7 +69,7 @@ async function main() {
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log('Usage: node --env-file-if-exists=.env src/datefns-audit.ts --repo <pinned date-fns clone> --tools <ESLint/SonarJS directory> --pnpm <absolute executable> [--extended | --variants | --month-days | --calendar | --tokens] [--list | --run <private directory> [--only <candidate ID>] [--exclude <candidate ID>] [--discover | --screen-only | --include-screen <completed screening directory> | --browser-preflight] [--browser | --browser-offset-profiles]]');
+    console.log('Usage: node --env-file-if-exists=.env src/datefns-audit.ts --repo <pinned date-fns clone> --tools <ESLint/SonarJS directory> --pnpm <absolute executable> [--extended | --variants | --month-days | --calendar | --tokens] [--list | --run <private directory> [--only <candidate ID>] [--exclude <candidate ID>] [--exclude-ledger <json>] [--discover | --screen-only | --include-screen <completed screening directory> | --browser-preflight] [--browser | --browser-offset-profiles]]');
   } else {
     let home: string | undefined;
     try {
@@ -133,10 +160,16 @@ async function main() {
         if (values.exclude?.some(id => !screened.some(item => item.candidate.candidateId === id))) {
           throw new Error('Unknown date-fns exclusion');
         }
+        const ledgerExcluded = values['exclude-ledger'] ? loadExhaustionLedger(values['exclude-ledger']) : new Set<string>();
         const candidateIds = new Set<string>();
         const behaviors = new Set<string>();
+        let skippedByLedger = 0;
         const investigations = screened.filter(item => {
           const id = item.candidate.candidateId;
+          if (ledgerExcluded.has(id)) {
+            skippedByLedger++;
+            return false;
+          }
           if (!item.witness.length || !item.heldOut.length || values.exclude?.includes(id) || candidateIds.has(id)) return false;
           if (dateFnsCaseKey(item.witness[0]) === dateFnsCaseKey(item.heldOut[0])) return false;
           const assertions = [...item.witness, ...item.heldOut].toSorted((a, b) => Number(a > b) - Number(a < b));
@@ -146,7 +179,8 @@ async function main() {
           behaviors.add(behavior);
           return true;
         });
-        console.log('Date-fns distinct witnesses available for ' + investigations.length + ' of ' + screened.length + ' screened candidates.');
+        console.log('Date-fns distinct witnesses available for ' + investigations.length + ' of ' + screened.length +
+          ' screened candidates' + (skippedByLedger ? ' (excluded ' + skippedByLedger + ' via exhaustion ledger).' : '.'));
         if (values['screen-only']) {
           if (!values['include-screen']) atomicWrite(directory, screenPlanFile, JSON.stringify({
             pack, ids: selected.map(item => item.candidate.candidateId),

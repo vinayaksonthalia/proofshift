@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { calendarProposal } from '../src/calendar-proposal.ts';
-import { buildDateChallengerPrompt } from '../src/workflow-date.ts';
+import { buildDateChallengerPrompt, dateChallengerContext } from '../src/workflow-date.ts';
 
 test('calendar worker handoff excludes curated and held-out assertions', () => {
   const context = {
@@ -90,4 +93,54 @@ test('renders typed calendar intervals, components and duration projections', ()
     ['expect(set(new UTCDate(1000), {"hours":0}).getTime()).toBe(1000);']);
   assert.equal(calendarProposal(JSON.stringify({ ...setProposal, args: [setProposal.args[0], { eval: 0 }] }),
     { ...spec, apis: ['set'] }), undefined);
+});
+
+test('date-fns prompt uses helper JSDoc contract, trims long sources, and scopes instructions to allowed APIs', t => {
+  const root = mkdtempSync(join(tmpdir(), 'proofshift-date-context-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const indexPath = 'pkgs/core/src/formatDistance/index.ts';
+  const testPath = 'pkgs/core/src/formatDistance/test.ts';
+  mkdirSync(dirname(join(root, indexPath)), { recursive: true });
+  writeFileSync(join(root, 'README.md'), 'BADGE MARKETING README NEVER USE THIS');
+  const bodyLines = Array.from({ length: 120 }, (_, i) => `  const line${i} = ${i};`).join('\n');
+  writeFileSync(join(root, indexPath), [
+    '/**',
+    ' * @name formatDistance',
+    ' * @category Common Helpers',
+    ' * @summary Return the distance between the given dates in words.',
+    ' * @description',
+    ' * Return the distance between dates using standard rounding thresholds.',
+    ' * **You don\'t need date-fns\\***:',
+    ' * Promo text to strip.',
+    ' * @example',
+    ' * const ignoredExample = true;',
+    ' */',
+    'export function formatDistance() {',
+    bodyLines,
+    '}',
+  ].join('\n'));
+  writeFileSync(join(root, testPath), [
+    'import { expect, it } from "vitest";',
+    'import { TZDate } from "@date-fns/tz";',
+    'import { formatDistance } from "./index.ts";',
+    ...Array.from({ length: 60 }, (_, i) => `it("case ${i}", () => { expect(${i}).toBe(${i}); });`),
+    'it("offset check", () => { expect(formatDistance(new TZDate(0, "UTC"), new TZDate(0, "UTC"))).toBe("less than a minute"); });',
+  ].join('\n'));
+  const ctx = dateChallengerContext({
+    id: 'date-fns', repository: 'https://github.com/date-fns/date-fns.git', revision: '0'.repeat(40),
+    install: [], tests: [], testPaths: [testPath],
+    mutation: { path: indexPath, line: 80, sourceSha256: '0'.repeat(64), before: 'line65', after: 'line66' },
+  }, root);
+  assert.ok(ctx.contract?.includes('standard rounding thresholds'));
+  assert.ok(!ctx.contract?.includes('BADGE MARKETING README'));
+  assert.ok(!ctx.contract?.includes('Promo text to strip'));
+  assert.ok(!ctx.contract?.includes('ignoredExample'));
+  assert.ok(ctx.source.includes('/* … */'));
+  assert.ok(ctx.source.split('\n').length < 70);
+  assert.ok(ctx.tests.split('\n').length <= 30);
+  const prompt = buildDateChallengerPrompt(ctx, { ruleId: 'sonarjs/cognitive-complexity' });
+  assert.ok(prompt.includes('Allowed APIs: formatDistance.'));
+  assert.ok(!prompt.includes('eachMonthOfInterval'));
+  assert.ok(!prompt.includes('intervalToDuration'));
+  assert.ok(!prompt.includes('parseISO/parseJSON'));
 });

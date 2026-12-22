@@ -266,7 +266,7 @@ export function dateFnsVerification(zones: readonly string[], browserZones: read
       const pristine = await matrix({ ...request, zones, directory: context.runDir, focus, signal: context.signal });
       evidence.phaseResults.restored = [...(evidence.phaseResults.restored ?? []), ...pristine.results.map(result => suite(result, focus))];
       if (pristine.results.length !== zones.length || pristine.results.some(result => result.status !== 'passed')) {
-        return { ...evidence, verdict: 'blocked', reason: 'Proposed test did not pass on pristine date-fns in every official timezone' };
+        return { ...evidence, verdict: 'blocked', reason: 'Proposed test did not pass on pristine date-fns in every configured official timezone setting' };
       }
       if (/offset|\.get(?:UTC)?(?:FullYear|Month|Date|Day|Hours|Minutes|Seconds|Milliseconds)\(/i.test(target.mutation.before)) {
         const challenged = await matrix({ ...request, zones, directory: context.runDir, focus, baseline: pristine, signal: context.signal });
@@ -274,7 +274,7 @@ export function dateFnsVerification(zones: readonly string[], browserZones: read
           ...(evidence.phaseResults.challenged ?? []), ...challenged.results.map(result => suite(result, focus)),
         ];
         if (challenged.results.length !== zones.length || challenged.results.some(result => result.status !== 'assertion-failure')) {
-          return { ...evidence, verdict: 'blocked', reason: 'Proposed test did not expose the timezone-sensitive mutation in every official timezone' };
+          return { ...evidence, verdict: 'blocked', reason: 'Proposed test did not expose the timezone-sensitive mutation in every configured official timezone setting' };
         }
       }
       if (browserZones.length) {
@@ -314,12 +314,12 @@ export function dateFnsVerification(zones: readonly string[], browserZones: read
     const baseline = await matrix({ ...request, zones, directory: dirname(context.runDir), signal: context.signal });
     evidence.phaseResults.baseline = [...(evidence.phaseResults.baseline ?? []), ...baseline.results.map(result => suite(result))];
     if (baseline.results.length !== zones.length || baseline.results.some(result => result.status !== 'passed')) {
-      return { ...evidence, verdict: 'blocked', reason: 'Official timezone baseline incomplete or failed' };
+      return { ...evidence, verdict: 'blocked', reason: 'Configured official timezone baseline incomplete or failed' };
     }
     const mutated = await matrix({ ...request, zones, directory: context.runDir, baseline, signal: context.signal });
     evidence.phaseResults.mutant = [...(evidence.phaseResults.mutant ?? []), ...mutated.results.map(result => suite(result))];
     if (mutated.results.length !== zones.length || mutated.results.some(result => result.status !== 'passed')) {
-      return { ...evidence, verdict: 'blocked', reason: 'Mutation failed or did not complete the official timezone matrix' };
+      return { ...evidence, verdict: 'blocked', reason: 'Mutation failed or did not complete the configured official timezone matrix' };
     }
     if (browserZones.length) {
       const browserRequest = { ...request, zones: browserZones, signal: context.signal, browser: true, profiles };
