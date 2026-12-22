@@ -35,7 +35,9 @@ export function dateChallengerContext(target: ChallengerContract['target'], work
     ? (['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'set', 'format',
       'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths',
       'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'eachMonthOfInterval',
-      'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration', 'milliseconds'] as const)
+      'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration', 'milliseconds',
+      'differenceInDays', 'add', 'getWeekOfMonth', 'areIntervalsOverlapping',
+      'max', 'min', 'getISOWeekYear', 'getWeekYear'] as const)
       .filter(api => path === `pkgs/core/src/${api}/test.ts` && importedFrom(api, '\\./index\\.ts'))
     : (['parse', 'format', 'isValid', 'preparse'] as const).filter(api => importedFrom(api, '@/index\\.ts'));
   const { path: sourcePath, line, before, after } = target.mutation;
@@ -112,13 +114,13 @@ function extractJsDocContract(header: string, maxChars: number): string | undefi
 
 function dateFnsResultHint(apis: readonly CalendarApi[]): string {
   const hints: string[] = [];
-  if (apis.some(a => ['format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'milliseconds'].includes(a))) {
-    const names = apis.filter(a => ['format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'milliseconds'].includes(a));
-    hints.push('use "value" for ' + names.join(', '));
+  const valueApis = apis.filter(a => ['format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInDays', 'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'getWeekOfMonth', 'getISOWeekYear', 'getWeekYear', 'areIntervalsOverlapping', 'milliseconds'].includes(a));
+  if (valueApis.length) {
+    hints.push('use "value" for ' + valueApis.join(', '));
   }
-  if (apis.some(a => ['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'set'].includes(a))) {
-    const names = apis.filter(a => ['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'set'].includes(a));
-    hints.push('use "epoch", "iso" or "invalid-date" for ' + names.join(', '));
+  const dateApis = apis.filter(a => ['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'add', 'set', 'max', 'min'].includes(a));
+  if (dateApis.length) {
+    hints.push('use "epoch", "iso" or "invalid-date" for ' + dateApis.join(', '));
   }
   if (apis.some(a => ['eachMonthOfInterval', 'eachQuarterOfInterval', 'eachYearOfInterval'].includes(a))) {
     const names = apis.filter(a => ['eachMonthOfInterval', 'eachQuarterOfInterval', 'eachYearOfInterval'].includes(a));
@@ -138,13 +140,18 @@ function dateFnsArgHint(apis: readonly CalendarApi[]): string {
   if (apis.includes('format')) shapes.push('format(date, pattern, options?)');
   if (apis.includes('parse')) shapes.push('parse(text, pattern, referenceDate, options?)');
   if (apis.some(a => a === 'parseISO' || a === 'parseJSON')) shapes.push('parseISO/parseJSON(text, options?)');
-  if (apis.some(a => ['formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInBusinessDays'].includes(a))) {
+  if (apis.some(a => ['formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInDays', 'differenceInBusinessDays'].includes(a))) {
     shapes.push('(date, baseDate, options?)');
   }
+  if (apis.includes('add')) shapes.push('add(date, durationObject, options?)');
+  if (apis.some(a => ['getWeekOfMonth', 'getISOWeekYear', 'getWeekYear'].includes(a))) {
+    shapes.push('(date, options?)');
+  }
+  if (apis.some(a => ['max', 'min'].includes(a))) shapes.push('(datesArray, options?)');
   if (apis.some(a => ['eachMonthOfInterval', 'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration'].includes(a))) {
     shapes.push('({ start, end }, options?)');
   }
-  if (apis.includes('getOverlappingDaysInIntervals')) shapes.push('(intervalA, intervalB)');
+  if (apis.some(a => ['getOverlappingDaysInIntervals', 'areIntervalsOverlapping'].includes(a))) shapes.push('(intervalA, intervalB, options?)');
   if (apis.includes('milliseconds')) shapes.push('milliseconds(durationObject) (evaluates totalDays*24*60*60 then *1000 via IEEE-754 before Math.trunc)');
   return 'Date args: epoch ms integer or explicit-offset ISO string. Signatures: ' + shapes.join('; ') + '.';
 }

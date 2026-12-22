@@ -18,7 +18,7 @@ function readScreenPlan(directory: string): ScreenPlan {
   const info = lstatSync(file);
   if (!info.isFile() || info.size > 100_000) throw new Error('Invalid date-fns screening manifest');
   const manifest: ScreenPlan = JSON.parse(readFileSync(file, 'utf8'));
-  if (!['base', 'extended', 'variants', 'month-days', 'calendar', 'tokens'].includes(manifest.pack) ||
+  if (!['base', 'extended', 'variants', 'month-days', 'calendar', 'tokens', 'core-extra'].includes(manifest.pack) ||
       !Array.isArray(manifest.ids) || !manifest.ids.length ||
       new Set(manifest.ids).size !== manifest.ids.length ||
       manifest.ids.some(id => !/^[a-z0-9]+-\d+-[a-f0-9]{10}$/.test(id))) {
@@ -75,20 +75,20 @@ async function main() {
     discover: { type: 'boolean' }, 'screen-only': { type: 'boolean' },
     'include-screen': { type: 'string', multiple: true },
     extended: { type: 'boolean' }, variants: { type: 'boolean' }, 'month-days': { type: 'boolean' },
-    calendar: { type: 'boolean' }, tokens: { type: 'boolean' },
+    calendar: { type: 'boolean' }, tokens: { type: 'boolean' }, 'core-extra': { type: 'boolean' },
     browser: { type: 'boolean' }, 'browser-preflight': { type: 'boolean' },
     'browser-offset-profiles': { type: 'boolean' },
     'retry-probe-errors': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log('Usage: node --env-file-if-exists=.env src/datefns-audit.ts --repo <pinned date-fns clone> --tools <ESLint/SonarJS directory> --pnpm <absolute executable> [--extended | --variants | --month-days | --calendar | --tokens] [--list | --run <private directory> [--only <candidate ID>] [--exclude <candidate ID>] [--exclude-ledger <json>] [--discover | --screen-only | --include-screen <completed screening directory> | --browser-preflight] [--browser | --browser-offset-profiles]]');
+    console.log('Usage: node --env-file-if-exists=.env src/datefns-audit.ts --repo <pinned date-fns clone> --tools <ESLint/SonarJS directory> --pnpm <absolute executable> [--extended | --variants | --month-days | --calendar | --tokens | --core-extra] [--list | --run <private directory> [--only <candidate ID>] [--exclude <candidate ID>] [--exclude-ledger <json>] [--discover | --screen-only | --include-screen <completed screening directory> | --browser-preflight] [--browser | --browser-offset-profiles]]');
   } else {
     let home: string | undefined;
     try {
       if (!values.repo || !values.tools || !values.pnpm) throw new Error('Missing configuration');
       const repositoryPath = realpathSync(values.repo);
-      const packChoices = (['extended', 'variants', 'month-days', 'calendar', 'tokens'] as const).filter(name => values[name]);
+      const packChoices = (['extended', 'variants', 'month-days', 'calendar', 'tokens', 'core-extra'] as const).filter(name => values[name]);
       if (packChoices.length > 1) throw new Error('Select one date-fns pack');
       const pack: DateFnsPack = packChoices[0] ?? 'base';
       if (values['include-screen'] && (packChoices.length || values.only ||
@@ -159,13 +159,15 @@ async function main() {
             screened.push(...await discoverDateFnsWitnesses(
               select(manifest.pack, manifest.ids), repositoryPath, signal.signal, screenDir,
               { variants: manifest.pack === 'variants', monthDays: manifest.pack === 'month-days',
-                calendar: manifest.pack === 'calendar', tokens: manifest.pack === 'tokens', readOnly: true },
+                calendar: manifest.pack === 'calendar', tokens: manifest.pack === 'tokens',
+                coreExtra: manifest.pack === 'core-extra', readOnly: true },
             ));
           }
         } else if (values.discover || values['screen-only']) {
           screened = await discoverDateFnsWitnesses(selected, repositoryPath, signal.signal, directory, {
             variants: pack === 'variants', monthDays: pack === 'month-days',
             calendar: pack === 'calendar', tokens: pack === 'tokens',
+            coreExtra: pack === 'core-extra',
             retryErrors: values['retry-probe-errors'],
           });
         }

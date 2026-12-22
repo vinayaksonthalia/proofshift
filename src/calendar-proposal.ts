@@ -13,6 +13,14 @@ const results = {
   eachYearOfInterval: ['epochs'],
   intervalToDuration: ['years', 'months', 'days', 'hours', 'minutes', 'seconds'],
   milliseconds: ['value'],
+  differenceInDays: ['value'],
+  add: ['epoch', 'iso', 'invalid-date'],
+  getWeekOfMonth: ['value'],
+  areIntervalsOverlapping: ['value'],
+  max: ['epoch', 'iso', 'invalid-date'],
+  min: ['epoch', 'iso', 'invalid-date'],
+  getISOWeekYear: ['value'],
+  getWeekYear: ['value'],
   tzOffset: ['value'],
   TZDateMini: ['hour', 'minute', 'timezoneOffset', 'iso', 'epoch'],
   formatDistance: ['value'],
@@ -84,6 +92,14 @@ function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec):
     eachMonthOfInterval: ['interval'], eachQuarterOfInterval: ['interval'], eachYearOfInterval: ['interval'],
     intervalToDuration: ['interval'],
     milliseconds: ['duration'],
+    differenceInDays: ['date', 'date'],
+    add: ['date', 'duration'],
+    getWeekOfMonth: ['date'],
+    areIntervalsOverlapping: ['interval', 'interval'],
+    max: ['dateArray'],
+    min: ['dateArray'],
+    getISOWeekYear: ['date'],
+    getWeekYear: ['date'],
     formatDistance: ['date', 'date'], formatDistanceStrict: ['date', 'date'], intlFormatDistance: ['date', 'date'],
     formatRelative: ['date', 'date'], differenceInMonths: ['date', 'date'],
   };
@@ -128,6 +144,18 @@ function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec):
       const canonical = JSON.stringify(Object.fromEntries(Object.entries(arg).sort(([a], [b]) => a.localeCompare(b))));
       rendered.push(canonical);
       heldOutMarkers.push(canonical);
+    } else if (kind === 'dateArray') {
+      if (!Array.isArray(arg) || arg.length > 20) {
+        return { rendered: undefined, reason: 'invalid_datefns_args' };
+      }
+      const items: string[] = [];
+      for (const entry of arg) {
+        const d = dateFnsInstant(entry, support);
+        if (!d) return { rendered: undefined, reason: 'invalid_datefns_args' };
+        items.push(d.expression);
+        heldOutMarkers.push(String(d.time));
+      }
+      rendered.push(`[${items.join(', ')}]`);
     } else if (kind === 'text' && typeof arg === 'string' && arg) {
       rendered.push(JSON.stringify(arg));
       if (index === 0) heldOutMarkers.push(arg);
@@ -239,13 +267,16 @@ export function evaluateCalendarProposal(answer: unknown, spec: CalendarSpec): C
   if (typeof result !== 'string' || !(results[api as CalendarApi] as readonly string[]).includes(result)) {
     return { proposal: undefined, reason: 'disallowed_result' };
   }
-  if (!Array.isArray(args) || !args.every(value => literal(value))) {
+  if (!Array.isArray(args) || !args.every((value, idx) =>
+    (idx === 0 && (api === 'max' || api === 'min') && Array.isArray(value) && value.length <= 20)
+      ? value.every(item => literal(item))
+      : literal(value))) {
     return { proposal: undefined, reason: 'invalid_args_literal' };
   }
   const expectedType = result === 'epoch' || result === 'day' ||
     ['hour', 'minute', 'timezoneOffset', 'years','months','days','hours','minutes','seconds'].includes(result) ||
-    ['differenceInMonths','differenceInBusinessDays','getOverlappingDaysInIntervals','milliseconds','tzOffset'].includes(api) ? 'number' :
-    result === 'invalid-date' || api === 'isValid' ? 'boolean' : 'string';
+    ['differenceInMonths','differenceInDays','differenceInBusinessDays','getOverlappingDaysInIntervals','getWeekOfMonth','getISOWeekYear','getWeekYear','milliseconds','tzOffset'].includes(api) ? 'number' :
+    result === 'invalid-date' || api === 'isValid' || api === 'areIntervalsOverlapping' ? 'boolean' : 'string';
   if (typeof expected !== expectedType || !literal(expected) || (result === 'invalid-date' && expected !== true)) {
     return { proposal: undefined, reason: 'expected_type_mismatch' };
   }

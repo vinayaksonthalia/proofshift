@@ -223,3 +223,151 @@ export function tokenContractAssertions(helper: string): string[] {
   }
   return [...new Set(assertions)];
 }
+
+export function coreExtraContractAssertions(helper: string): string[] {
+  const assertions: string[] = [];
+  const add = (expression: string, expected: unknown) => {
+    assertions.push(`expect(${expression}).toBe(${JSON.stringify(expected)});`);
+  };
+  if (helper === 'differenceInDays') {
+    for (const [a, b, expected] of [
+      [utc(2024, 0, 15, 12), utc(2024, 0, 15, 12), 0],
+      [utc(2024, 0, 16, 12), utc(2024, 0, 15, 12), 1],
+      [utc(2024, 0, 15, 12), utc(2024, 0, 16, 12), -1],
+      [utc(2024, 0, 16, 11, 59, 59), utc(2024, 0, 15, 12, 0, 0), 0],
+      [utc(2024, 0, 15, 12, 0, 0), utc(2024, 0, 16, 11, 59, 59), 0],
+      [utc(2024, 0, 17, 12, 0, 1), utc(2024, 0, 15, 12, 0, 0), 2],
+      [utc(2024, 0, 15, 12, 0, 0), utc(2024, 0, 17, 12, 0, 1), -2],
+      [utc(2024, 2, 1, 0), utc(2024, 1, 28, 0), 2],
+      [utc(2025, 2, 1, 0), utc(2025, 1, 28, 0), 1],
+      [utc(2024, 0, 15, 12, 0, 0, 500), utc(2024, 0, 15, 12, 0, 0, 499), 0],
+      [utc(2024, 0, 16, 12, 0, 0, 499), utc(2024, 0, 15, 12, 0, 0, 500), 0],
+    ] as const) {
+      add(`differenceInDays(${zoned(a)}, ${zoned(b)})`, expected);
+    }
+    for (const [zone, later, earlier, expected] of [
+      ['America/New_York', '2024-03-10T03:30:00-04:00', '2024-03-09T03:30:00-05:00', 1],
+      ['America/New_York', '2024-11-03T02:30:00-05:00', '2024-11-02T02:30:00-04:00', 1],
+      ['Europe/Berlin', '2025-03-30T03:15:00+02:00', '2025-03-29T03:15:00+01:00', 1],
+      ['Australia/Lord_Howe', '2024-10-06T03:15:00+11:00', '2024-10-05T03:15:00+10:30', 1],
+    ] as const) {
+      add(`differenceInDays(${zoned(instant(later), zone)}, ${zoned(instant(earlier), zone)})`, expected);
+    }
+  }
+  if (helper === 'add') {
+    for (const [base, dur, expected] of [
+      [utc(2024, 0, 31, 10, 0), { months: 1 }, utc(2024, 1, 29, 10, 0)],
+      [utc(2025, 0, 31, 10, 0), { months: 1 }, utc(2025, 1, 28, 10, 0)],
+      [utc(2024, 1, 29, 12, 0), { years: 1 }, utc(2025, 1, 28, 12, 0)],
+      [utc(2024, 5, 15, 12, 0), { weeks: 2, days: 3 }, utc(2024, 6, 2, 12, 0)],
+      [utc(2024, 5, 15, 12, 0), { hours: 2, minutes: 30, seconds: 15 }, utc(2024, 5, 15, 14, 30, 15)],
+      [utc(2024, 5, 15, 12, 0), { years: 1, months: 2, weeks: 1, days: 3, hours: 4, minutes: 5, seconds: 6 }, utc(2025, 7, 25, 16, 5, 6)],
+      [utc(2024, 5, 15, 12, 0), { days: -5, hours: -2 }, utc(2024, 5, 10, 10, 0)],
+      [utc(2024, 5, 15, 12, 0), { months: 0, days: 0 }, utc(2024, 5, 15, 12, 0)],
+      [utc(2024, 5, 15, 12, 0), { years: 0, weeks: 1 }, utc(2024, 5, 22, 12, 0)],
+      [utc(2024, 5, 15, 12, 0), { minutes: -90 }, utc(2024, 5, 15, 10, 30)],
+      [utc(2024, 5, 15, 12, 0), { seconds: 3661 }, utc(2024, 5, 15, 13, 1, 1)],
+      [utc(2024, 5, 15, 12, 0), {}, utc(2024, 5, 15, 12, 0)],
+    ] as const) {
+      add(`+add(new UTCDate(${base}), ${JSON.stringify(dur)})`, expected);
+    }
+  }
+  if (helper === 'getWeekOfMonth') {
+    for (const [y, m, d, opts, expected] of [
+      [2024, 0, 1, undefined, 1],
+      [2024, 0, 6, undefined, 1],
+      [2024, 0, 7, undefined, 2],
+      [2024, 0, 31, undefined, 5],
+      [2024, 0, 1, { weekStartsOn: 1 }, 1],
+      [2024, 0, 7, { weekStartsOn: 1 }, 1],
+      [2024, 0, 8, { weekStartsOn: 1 }, 2],
+      [2024, 2, 31, { weekStartsOn: 0 }, 6],
+      [2024, 2, 31, { weekStartsOn: 1 }, 5],
+      [2025, 1, 1, { weekStartsOn: 0 }, 1],
+      [2025, 1, 2, { weekStartsOn: 0 }, 2],
+    ] as const) {
+      const arg = opts ? `${zoned(utc(y, m, d, 12))}, ${JSON.stringify(opts)}` : zoned(utc(y, m, d, 12));
+      add(`getWeekOfMonth(${arg})`, expected);
+    }
+  }
+  if (helper === 'areIntervalsOverlapping') {
+    const b = utc(2024, 5, 10, 12);
+    for (const [l1, l2, r1, r2, opts, expected] of [
+      [0, 5, 3, 8, undefined, true],
+      [0, 5, 5, 8, undefined, false],
+      [0, 5, 5, 8, { inclusive: true }, true],
+      [0, 5, 6, 8, { inclusive: true }, false],
+      [5, 0, 8, 3, undefined, true],
+      [5, 0, 8, 5, undefined, false],
+      [5, 0, 8, 5, { inclusive: true }, true],
+      [0, 2, 2, 2, undefined, false],
+      [0, 2, 2, 2, { inclusive: true }, true],
+      [0, 10, 3, 7, undefined, true],
+      [3, 7, 0, 10, undefined, true],
+      [0, 3, 4, 6, undefined, false],
+    ] as const) {
+      const li = interval(plain(b + l1 * day), plain(b + l2 * day));
+      const ri = interval(plain(b + r1 * day), plain(b + r2 * day));
+      const arg = opts ? `${li}, ${ri}, ${JSON.stringify(opts)}` : `${li}, ${ri}`;
+      add(`areIntervalsOverlapping(${arg})`, expected);
+    }
+  }
+  if (helper === 'max' || helper === 'min') {
+    const b = utc(2024, 5, 10, 12);
+    const sets = [
+      [[0, 2, 1], 2, 0],
+      [[-3, -1, -2], -1, -3],
+      [[5, 5, 5], 5, 5],
+      [[10, 0, 20, -5], 20, -5],
+      [[7], 7, 7],
+      [[1, 2, 3, 4], 4, 1],
+      [[4, 3, 2, 1], 4, 1],
+      [[-10, 0, 10], 10, -10],
+      [[0, -1, 1], 1, -1],
+    ] as const;
+    for (const [offsets, mx, mn] of sets) {
+      const arr = `[${offsets.map(o => zoned(b + o * day)).join(', ')}]`;
+      add(`+${helper}(${arr})`, b + (helper === 'max' ? mx : mn) * day);
+    }
+    add(`Number.isNaN(+${helper}([${zoned(b)}, new UTCDate(NaN)]))`, true);
+    add(`Number.isNaN(+${helper}([new UTCDate(NaN), ${zoned(b)}]))`, true);
+    add(`Number.isNaN(+${helper}([]))`, true);
+  }
+  if (helper === 'getISOWeekYear') {
+    for (const [y, m, d, expected] of [
+      [2023, 11, 31, 2023],
+      [2024, 0, 1, 2024],
+      [2024, 11, 29, 2024],
+      [2024, 11, 30, 2025],
+      [2024, 11, 31, 2025],
+      [2025, 0, 1, 2025],
+      [2026, 0, 1, 2026],
+      [2026, 11, 31, 2026],
+      [2027, 0, 1, 2026],
+      [2027, 0, 3, 2026],
+      [2027, 0, 4, 2027],
+    ] as const) {
+      add(`getISOWeekYear(${zoned(utc(y, m, d, 12))})`, expected);
+    }
+  }
+  if (helper === 'getWeekYear') {
+    for (const [y, m, d, opts, expected] of [
+      [2024, 11, 28, undefined, 2024],
+      [2024, 11, 29, undefined, 2025],
+      [2025, 0, 1, undefined, 2025],
+      [2026, 11, 26, undefined, 2026],
+      [2026, 11, 27, undefined, 2027],
+      [2024, 11, 29, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2024],
+      [2024, 11, 30, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2025],
+      [2027, 0, 3, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2026],
+      [2027, 0, 4, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2027],
+      [2023, 11, 30, undefined, 2023],
+      [2023, 11, 31, undefined, 2024],
+      [2026, 0, 1, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2026],
+    ] as const) {
+      const arg = opts ? `${zoned(utc(y, m, d, 12))}, ${JSON.stringify(opts)}` : zoned(utc(y, m, d, 12));
+      add(`getWeekYear(${arg})`, expected);
+    }
+  }
+  return [...new Set(assertions)];
+}

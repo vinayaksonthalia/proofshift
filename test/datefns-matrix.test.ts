@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { loadExhaustionLedger } from '../src/datefns-audit.ts';
 import { dateFnsVerification } from '../src/datefns-matrix.ts';
 import { dateFnsCaseKey } from '../src/datefns-probes.ts';
-import { calendarContractAssertions, tokenContractAssertions } from '../src/datefns-followup-probes.ts';
+import { calendarContractAssertions, coreExtraContractAssertions, tokenContractAssertions } from '../src/datefns-followup-probes.ts';
 import { runDateFnsProcess } from '../src/datefns-process.ts';
 import { dateFnsOffsetProfiles, profileTimes } from '../src/datefns-offset-profiles.ts';
 import { digest, runGit } from '../src/workflow-store.ts';
@@ -65,6 +65,8 @@ test('follow-up corpora describe distinct documented input cases with syntactica
   for (const [build, names] of [
     [calendarContractAssertions, ['addMonths', 'differenceInBusinessDays', 'set', 'eachMonthOfInterval',
       'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration', 'milliseconds', 'getOverlappingDaysInIntervals']],
+    [coreExtraContractAssertions, ['differenceInDays', 'add', 'getWeekOfMonth', 'areIntervalsOverlapping',
+      'max', 'min', 'getISOWeekYear', 'getWeekYear']],
     [tokenContractAssertions, ['parse', 'format']],
   ] as const) {
     for (const helper of names) {
