@@ -4,6 +4,18 @@
 
 FalseGreen turns SonarQube Cloud findings into test-strengthening jobs. It changes one behavior on a pinned Git revision, checks whether the existing tests catch it, and asks Tirion to write a regression test when they do not. A separate Omega verifier checks the result against a held-out mutation before the workflow considers a scoped refactor or a draft pull request.
 
+Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hackathons/nightshift). [SonarQube Cloud project](https://sonarcloud.io/project/overview?id=vinayaksonthalia_proofshift)
+
+## What the agents do
+
+| Role | Runs on | Job |
+| --- | --- | --- |
+| Investigator | Omega | Reads the finding, the changed behavior, and the test results. Decides whether the gap is worth a new test. |
+| Worker | Tirion | Proposes the regression test and, for supported findings, a scoped refactor. |
+| Verifier | Omega, in a separate run | Reviews the new test, its replay, and the held-out result. Accepts or defers. |
+
+The agents propose and review. FalseGreen's own code runs the tests: a new test must pass on the original code and fail at the intended assertion on the changed code. Each step is checkpointed, so a stopped run resumes from its last saved step.
+
 ## Try it locally
 
 Use Node.js 22.18 or later and Git on macOS or Linux.
@@ -40,7 +52,27 @@ Use the same target, candidate, and run directory to resume. Open `runs/ms-milli
 
 GitHub draft publication requires explicit `--publish` and a configured fork of the selected target. An accepted refactor also requires the matching Sonar compute task ID via `--sonar-task` and the configured GitHub check app. FalseGreen opens drafts for review.
 
-For ordered tests-only runs, see the [campaign and troubleshooting guide](docs/TROUBLESHOOTING.md). The [architecture](docs/ARCHITECTURE.md) covers verification and recovery. The [demo script](docs/DEMO.md) shows how to present the live and scripted recovery evidence.
+## Run a queue overnight
+
+A campaign works through an ordered list of candidates, strengthening tests only. It writes timestamped events and one combined morning report to the run directory.
+
+```sh
+npm run campaign -- --manifest campaign.json --run runs/overnight --max-attempts 3
+```
+
+Run the same command again to resume. The [campaign and troubleshooting guide](docs/TROUBLESHOOTING.md) shows the manifest format and explains common failures. The [architecture](docs/ARCHITECTURE.md) covers verification and recovery. The [demo script](docs/DEMO.md) shows how to present the live and scripted recovery evidence.
+
+## How it was built
+
+[Tirion](https://github.com/tirioncode/tirion) is the worker FalseGreen runs, and it was used to develop the project. Tirion generated drafts of the campaign scheduler, manifest loader, checkpoint stages, and report code, which were then reviewed and corrected ([receipts](runs/evidence/tirion-campaign-development.json)). Earlier planning and build attempts that were cancelled or failed are [recorded too](runs/evidence/tirion-development.json).
+
+Other AI tools used:
+
+- **OpenAI Codex** helped with setup, implementation, review, and validation.
+- **Google Antigravity** and **Gemini** helped with later development and troubleshooting.
+- **Claude Code** helped with the handling of model rate limits and outages, its tests, and this README.
+
+FalseGreen also uses Future AGI's [Omega](https://github.com/future-agi/omega) packages for the investigator and verifier, and SonarQube Cloud for findings and quality gates.
 
 ## Contributing
 

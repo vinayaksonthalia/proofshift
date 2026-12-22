@@ -23,12 +23,12 @@ export function route(prefix: "AGENT" | "WORKER"): TirionRoute {
     const seen = new Set<string>([`${selected.provider}::${selected.model}`]);
     const chain: TirionFallbackRoute[] = [];
     for (const model of models) {
-      const groqWorkerFallback = prefix === "WORKER" && provider === "groq" &&
+      const groqFallback = provider === "groq" &&
         (ALLOWED_FREE_GROQ_MODELS as readonly string[]).includes(model);
-      const fallback: TirionFallbackRoute = groqWorkerFallback
+      const fallback: TirionFallbackRoute = groqFallback
         ? { provider: "groq", model, apiKey: process.env.GROQ_API_KEY }
         : { provider: "openrouter", model, apiKey: process.env.OPENROUTER_API_KEY };
-      if (!groqWorkerFallback && (provider === "openrouter" || !model.endsWith(":free"))) {
+      if (!groqFallback && (provider === "openrouter" || !model.endsWith(":free"))) {
         throw new Error("Fallback requires an authorized free model on a separate quota");
       }
       assertFreeRoute(fallback);

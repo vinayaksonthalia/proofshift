@@ -73,3 +73,23 @@ test('route parses comma-separated free Groq worker fallbacks and rejects self/d
     assert.throws(() => route('WORKER'), `Expected rejection for ${bad}`);
   }
 });
+
+test('route lets a Groq agent fall back to another allowlisted Groq model only', t => {
+  const keys = ['FALSEGREEN_AGENT_PROVIDER', 'FALSEGREEN_AGENT_MODEL', 'FALSEGREEN_AGENT_FALLBACK_MODEL', 'GROQ_API_KEY'];
+  const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  t.after(() => {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+  process.env.FALSEGREEN_AGENT_PROVIDER = 'groq';
+  process.env.FALSEGREEN_AGENT_MODEL = 'openai/gpt-oss-120b';
+  process.env.GROQ_API_KEY = 'fake-groq-key';
+  process.env.FALSEGREEN_AGENT_FALLBACK_MODEL = 'openai/gpt-oss-20b';
+  assert.deepEqual(route('AGENT').fallback, { provider: 'groq', model: 'openai/gpt-oss-20b', apiKey: 'fake-groq-key' });
+  for (const bad of ['openai/gpt-oss-120b', 'paid-unlisted-model', 'openai/gpt-oss-20b, qwen/qwen3.8-27b']) {
+    process.env.FALSEGREEN_AGENT_FALLBACK_MODEL = bad;
+    assert.throws(() => route('AGENT'), `Expected rejection for ${bad}`);
+  }
+});
