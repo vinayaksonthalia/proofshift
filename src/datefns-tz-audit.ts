@@ -1,9 +1,14 @@
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
+import { runCampaign } from './campaign.ts';
+import { configureTirionHome, route } from './cli-config.ts';
 import { loadExhaustionLedger } from './datefns-audit.ts';
 import { dateFnsTzFiles, planDateFnsTz, tzContractAssertions, type DateFnsTzTarget } from './datefns-tz.ts';
 import { runDateFnsProcess } from './datefns-process.ts';
+import { runLocalInvestigation, type LocalVerification } from './local-investigation.ts';
+import { verifyMutation } from './mutation.ts';
 import { verificationEnv } from './verification-runtime.ts';
 import { atomicWrite, digest, withScratch } from './workflow-store.ts';
 
@@ -112,6 +117,90 @@ export async function screenDateFnsTz(
   return results;
 }
 
+export const defaultTzMatrixZones = [
+  'UTC',
+  'America/Los_Angeles',
+  'America/New_York',
+  'America/St_Johns',
+  'Europe/London',
+  'Europe/Berlin',
+  'Asia/Kolkata',
+  'Asia/Kathmandu',
+  'Australia/Lord_Howe',
+  'Pacific/Chatham',
+  'Pacific/Apia',
+] as const;
+
+export function dateFnsTzVerification(zones: readonly string[] = defaultTzMatrixZones): LocalVerification {
+  if (!zones.length || new Set(zones).size !== zones.length) throw new Error('Invalid @date-fns/tz zone matrix');
+  return async (request, context) => {
+    const baseEvidence = await verifyMutation(request);
+    if (context.signal.aborted) return baseEvidence;
+    if (context.phase === 'survivor' && baseEvidence.verdict !== 'survived') return baseEvidence;
+    if (context.phase !== 'survivor' && baseEvidence.verdict !== 'killed') return baseEvidence;
+    const expectedStatus = context.phase === 'survivor' ? 'passed' : 'failed';
+    const extraResults: { name: string; status: 'passed' | 'assertion-failure' | 'error'; exitCode: number | null; elapsedMs: number; totalTests: number; failedTests: number; skippedTests: number; command: string[]; at: string }[] = [];
+    const testFile = request.target.testPaths[0];
+    const rel = testFile.replace(/^pkgs\/tz\//, '');
+    await withScratch(request.repositoryPath, request.target.revision, async cwd => {
+      const [executable, ...installArgs] = request.target.install;
+      const install = await runDateFnsProcess(executable, installArgs, cwd, verificationEnv, context.signal, 180_000);
+      if (context.signal.aborted || install.exitCode !== 0) {
+        throw new Error('Offline @date-fns/tz dependency installation failed');
+      }
+      if (request.challengerPatch) {
+        const { runGit } = await import('./workflow-store.ts');
+        runGit(cwd, ['apply', '--recount', '-'], request.challengerPatch);
+      }
+      const { path: srcPath, sourceSha256, before, after } = request.target.mutation;
+      const srcFile = join(cwd, srcPath);
+      const orig = readFileSync(srcFile, 'utf8');
+      if (digest(orig) !== sourceSha256) throw new Error('@date-fns/tz source hash mismatch');
+      const offset = orig.indexOf(before);
+      if (offset < 0 || orig.indexOf(before, offset + 1) >= 0) throw new Error('@date-fns/tz mutation anchor mismatch');
+      const mutate = context.phase === 'survivor' || context.phase === 'challenger' || context.phase === 'holdout' || context.phase === 'replay';
+      if (mutate) writeFileSync(srcFile, orig.slice(0, offset) + after + orig.slice(offset + before.length));
+      try {
+        for (const zone of zones) {
+          if (context.signal.aborted) break;
+          const start = performance.now();
+          const res = await runDateFnsProcess(
+            process.execPath,
+            ['node_modules/vitest/vitest.mjs', 'run', rel],
+            join(cwd, 'pkgs/tz'),
+            { ...verificationEnv, TZ: zone, VITEST_MAX_WORKERS: '1' },
+            context.signal,
+            90_000,
+          );
+          const status = res.timedOut || res.exitCode === null ? 'error' : res.exitCode === 0 ? 'passed' : 'assertion-failure';
+          extraResults.push({
+            name: 'tz-node-' + zone,
+            status,
+            exitCode: res.exitCode,
+            elapsedMs: Math.round(performance.now() - start),
+            totalTests: 1,
+            failedTests: status === 'passed' ? 0 : 1,
+            skippedTests: 0,
+            command: ['TZ=' + zone, 'vitest', 'run', rel],
+            at: new Date().toISOString(),
+          });
+          if (expectedStatus === 'passed' && status !== 'passed') break;
+        }
+      } finally {
+        if (mutate) writeFileSync(srcFile, orig);
+      }
+    });
+    const phaseKey = context.phase === 'survivor' ? 'mutant' : 'challenged';
+    baseEvidence.phaseResults[phaseKey] = [...(baseEvidence.phaseResults[phaseKey] ?? []), ...extraResults];
+    const ok = extraResults.length === zones.length && extraResults.every(r =>
+      expectedStatus === 'passed' ? r.status === 'passed' : r.status === 'assertion-failure');
+    if (!ok) {
+      return { ...baseEvidence, verdict: 'blocked', reason: '@date-fns/tz configured Node TZ matrix did not match expected status' };
+    }
+    return baseEvidence;
+  };
+}
+
 async function main() {
   const { values } = parseArgs({ options: {
     repo: { type: 'string' },
@@ -122,10 +211,11 @@ async function main() {
     'exclude-ledger': { type: 'string' },
     list: { type: 'boolean' },
     'screen-only': { type: 'boolean' },
+    discover: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log('Usage: node src/datefns-tz-audit.ts --repo <pinned date-fns clone> --tools <ESLint/SonarJS directory> --pnpm <absolute executable> [--exclude-ledger <json>] [--only <candidate ID>] [--list | --screen-only --run <private directory>]');
+    console.log('Usage: node --env-file-if-exists=.env src/datefns-tz-audit.ts --repo <pinned date-fns clone> --tools <ESLint/SonarJS directory> --pnpm <absolute executable> [--exclude-ledger <json>] [--only <candidate ID>] [--list | --screen-only --run <private directory> | --discover --run <private directory>]');
     return;
   }
   if (!values.repo || !values.tools || !values.pnpm) throw new Error('Missing configuration');
@@ -142,8 +232,8 @@ async function main() {
     })), null, 2));
     return;
   }
-  if (!values['screen-only'] || !values.run) {
-    throw new Error('Specify --list or --screen-only --run <private directory>');
+  if ((!values['screen-only'] && !values.discover) || !values.run) {
+    throw new Error('Specify --list, --screen-only --run <private directory>, or --discover --run <private directory>');
   }
   const signal = new AbortController();
   process.once('SIGINT', () => signal.abort());
@@ -163,8 +253,57 @@ async function main() {
     throw new Error('Run directory escapes allowed root');
   }
   const results = await screenDateFnsTz(selected, repositoryPath, signal.signal, realDirectory);
-  const witnessed = results.filter(result => result.status === 'witnesses').length;
-  console.log(`@date-fns/tz distinct witnesses available for ${witnessed} of ${results.length} screened candidates.`);
+  const witnessedResults = results.filter(result => result.status === 'witnesses');
+  console.log(`@date-fns/tz distinct witnesses available for ${witnessedResults.length} of ${results.length} screened candidates.`);
+  if (values['screen-only'] || signal.signal.aborted) return;
+
+  const executable = process.env.FALSEGREEN_TIRION_EXECUTABLE;
+  if (!executable || !witnessedResults.length) {
+    throw new Error('Missing worker configuration or witnessed @date-fns/tz candidate');
+  }
+  const byId = new Map(selected.map(item => [item.candidate.candidateId, item]));
+  const investigations = witnessedResults.flatMap(result => {
+    const item = byId.get(result.candidateId);
+    return item ? [{ ...item, witness: result.witness, heldOut: result.heldOut }] : [];
+  });
+  const investigator = route('AGENT');
+  const worker = route('WORKER');
+  let home: string | undefined;
+  try {
+    home = mkdtempSync(join(realpathSync(tmpdir()), 'falsegreen-datefns-tz-'));
+    configureTirionHome(home, worker);
+    const agents = { investigator, worker, tirionHome: home, executable };
+    const invById = new Map(investigations.map(item => [item.candidate.candidateId, item]));
+    const verify = dateFnsTzVerification(defaultTzMatrixZones);
+    const state = await runCampaign({
+      directory: realDirectory,
+      candidates: investigations.map(item => item.candidate),
+      signal: signal.signal,
+      planContext: digest(JSON.stringify({
+        investigations,
+        zones: defaultTzMatrixZones,
+        investigator: [investigator.provider, investigator.model],
+        worker: [worker.provider, worker.model],
+      })),
+      resolveTarget: candidate => invById.get(candidate.candidateId)?.target,
+      runCandidate: async (candidate, runDir) => {
+        const item = invById.get(candidate.candidateId);
+        if (!item) throw new Error('Unregistered @date-fns/tz candidate');
+        await runLocalInvestigation({
+          item,
+          repositoryPath,
+          runDir,
+          signal: signal.signal,
+          agents,
+          verify,
+        });
+      },
+    });
+    console.log('@date-fns/tz audit completed ' + state.entries.filter(entry => entry.status === 'done').length + ' of ' + state.entries.length + ' candidates.');
+    if (state.entries.some(entry => entry.status !== 'done')) process.exitCode = 1;
+  } finally {
+    if (home) rmSync(home, { recursive: true, force: true });
+  }
 }
 
 if (import.meta.main) await main();

@@ -13,6 +13,8 @@ const results = {
   eachYearOfInterval: ['epochs'],
   intervalToDuration: ['years', 'months', 'days', 'hours', 'minutes', 'seconds'],
   milliseconds: ['value'],
+  tzOffset: ['value'],
+  TZDateMini: ['hour', 'minute', 'timezoneOffset', 'iso', 'epoch'],
   formatDistance: ['value'],
   formatDistanceStrict: ['value'],
   formatRelative: ['value'],
@@ -29,6 +31,7 @@ export type CalendarSpec = {
   heldOut: readonly string[];
   localeLookup?: boolean;
   dateFns?: { utcDate: boolean; tzDate: boolean; tz: boolean };
+  dateFnsTz?: boolean;
 };
 
 function literal(value: unknown, depth = 0): boolean {
@@ -152,6 +155,54 @@ function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec):
   return { rendered };
 }
 
+function tzZoneString(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length < 1 || value.length > 80) return;
+  if (!/^[a-zA-Z0-9_+:/-]{1,80}$/.test(value)) return;
+  return value;
+}
+
+function dateFnsTzCall(api: CalendarApi, args: unknown[], spec: CalendarSpec):
+  { call: string; reason?: undefined } | { call: undefined; reason: CalendarPolicyReason } {
+  const heldOutMarkers: string[] = [];
+  let call: string;
+  if (api === 'tzOffset') {
+    if (args.length !== 2) return { call: undefined, reason: 'invalid_datefns_args' };
+    const zone = tzZoneString(args[0]);
+    const instant = dateFnsInstant(args[1], { utcDate: false, tzDate: false, tz: false });
+    if (!zone || !instant) return { call: undefined, reason: 'invalid_datefns_args' };
+    const iso = new Date(instant.time).toISOString();
+    heldOutMarkers.push(zone, iso.slice(0, 10));
+    call = `tzOffset(${JSON.stringify(zone)}, new Date(${JSON.stringify(iso)}))`;
+  } else if (api === 'TZDateMini') {
+    if (args.length < 2 || args.length > 8) return { call: undefined, reason: 'invalid_datefns_args' };
+    const zone = tzZoneString(args.at(-1));
+    if (!zone) return { call: undefined, reason: 'invalid_datefns_args' };
+    const head = args.slice(0, -1);
+    let renderedArgs: string[];
+    if (head.length === 1) {
+      const instant = dateFnsInstant(head[0], { utcDate: false, tzDate: false, tz: false });
+      if (!instant) return { call: undefined, reason: 'invalid_datefns_args' };
+      const iso = new Date(instant.time).toISOString();
+      heldOutMarkers.push(zone, iso);
+      renderedArgs = [JSON.stringify(iso), JSON.stringify(zone)];
+    } else {
+      if (!head.every(part => typeof part === 'number' && Number.isSafeInteger(part) && Math.abs(part) <= 10_000)) {
+        return { call: undefined, reason: 'invalid_datefns_args' };
+      }
+      const joined = head.map(String).join(', ');
+      heldOutMarkers.push(`(${joined}, ${JSON.stringify(zone)})`);
+      renderedArgs = [...head.map(String), JSON.stringify(zone)];
+    }
+    call = `new TZDateMini(${renderedArgs.join(', ')})`;
+  } else {
+    return { call: undefined, reason: 'disallowed_api' };
+  }
+  if (spec.heldOut.some(line => heldOutMarkers.every(marker => line.includes(marker)))) {
+    return { call: undefined, reason: 'held_out_overlap' };
+  }
+  return { call };
+}
+
 function expectCalendar(call: string, result: string, expected: unknown) {
   if (result === 'epochs') return `expect(${call}.map(Number).join(',')).toBe(${JSON.stringify(expected)});`;
   if (['years', 'months', 'days', 'hours', 'minutes', 'seconds'].includes(result)) {
@@ -159,8 +210,10 @@ function expectCalendar(call: string, result: string, expected: unknown) {
   }
   const actual = {
     value: call, epoch: call + '.getTime()', iso: call + '.toISOString()',
+    hour: call + '.getHours()', minute: call + '.getMinutes()',
+    timezoneOffset: call + '.getTimezoneOffset()',
     'invalid-date': `Number.isNaN(${call}.getTime())`, day: call + '.D',
-  }[result as 'value' | 'epoch' | 'iso' | 'invalid-date' | 'day'];
+  }[result as 'value' | 'epoch' | 'iso' | 'hour' | 'minute' | 'timezoneOffset' | 'invalid-date' | 'day'];
   return `expect(${actual}).toBe(${JSON.stringify(expected)});`;
 }
 
@@ -190,11 +243,17 @@ export function evaluateCalendarProposal(answer: unknown, spec: CalendarSpec): C
     return { proposal: undefined, reason: 'invalid_args_literal' };
   }
   const expectedType = result === 'epoch' || result === 'day' ||
-    ['years','months','days','hours','minutes','seconds'].includes(result) ||
-    ['differenceInMonths','differenceInBusinessDays','getOverlappingDaysInIntervals','milliseconds'].includes(api) ? 'number' :
+    ['hour', 'minute', 'timezoneOffset', 'years','months','days','hours','minutes','seconds'].includes(result) ||
+    ['differenceInMonths','differenceInBusinessDays','getOverlappingDaysInIntervals','milliseconds','tzOffset'].includes(api) ? 'number' :
     result === 'invalid-date' || api === 'isValid' ? 'boolean' : 'string';
   if (typeof expected !== expectedType || !literal(expected) || (result === 'invalid-date' && expected !== true)) {
     return { proposal: undefined, reason: 'expected_type_mismatch' };
+  }
+
+  if (spec.dateFnsTz) {
+    const rendered = dateFnsTzCall(api as CalendarApi, args, spec);
+    if (!rendered.call) return { proposal: undefined, reason: rendered.reason };
+    return { proposal: { statements: [expectCalendar(rendered.call, result, expected)], async: false } };
   }
 
   if (spec.dateFns) {

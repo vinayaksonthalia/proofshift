@@ -181,6 +181,26 @@ test('validates milliseconds duration proposals strictly and rejects held-out ov
   assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ years: 1 }], result: 'epoch', expected: 1 }), spec).reason, 'disallowed_result');
 });
 
+test('validates @date-fns/tz tzOffset and TZDateMini proposals strictly and rejects overlap or unsafe inputs', () => {
+  const tzOffsetSpec = { apis: ['tzOffset'] as const, dateFnsTz: true, heldOut: ['expect(tzOffset("Asia/Shanghai", new Date("1900-01-01T00:00:00Z"))).toBe(485.71666666666664);'] };
+  const okOffset = evaluateCalendarProposal(JSON.stringify({ api: 'tzOffset', args: ['Europe/Paris', '1900-01-01T00:00:00Z'], result: 'value', expected: 9.35 }), tzOffsetSpec);
+  assert.equal(okOffset.reason, undefined);
+  assert.deepEqual(okOffset.proposal, { statements: ['expect(tzOffset("Europe/Paris", new Date("1900-01-01T00:00:00.000Z"))).toBe(9.35);'], async: false });
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'tzOffset', args: ['Asia/Shanghai', '1900-01-01T00:00:00Z'], result: 'value', expected: 485.71666666666664 }), tzOffsetSpec).reason, 'held_out_overlap');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'tzOffset', args: ['UTC;process.exit()', '2024-01-01T00:00:00Z'], result: 'value', expected: 0 }), tzOffsetSpec).reason, 'invalid_datefns_args');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'tzOffset', args: ['UTC', '2024-01-01T00:00:00Z'], result: 'epoch', expected: 0 }), tzOffsetSpec).reason, 'disallowed_result');
+
+  const miniSpec = { apis: ['TZDateMini'] as const, dateFnsTz: true, heldOut: ['new TZDateMini(2024, 2, 10, 2, 30, "America/New_York").toISOString()'] };
+  const okMini = evaluateCalendarProposal(JSON.stringify({ api: 'TZDateMini', args: ['2024-03-10T07:30:00.000Z', 'America/New_York'], result: 'hour', expected: 3 }), miniSpec);
+  assert.equal(okMini.reason, undefined);
+  assert.deepEqual(okMini.proposal, { statements: ['expect(new TZDateMini("2024-03-10T07:30:00.000Z", "America/New_York").getHours()).toBe(3);'], async: false });
+  const okTuple = evaluateCalendarProposal(JSON.stringify({ api: 'TZDateMini', args: [2024, 2, 10, 3, 30, 'America/New_York'], result: 'iso', expected: '2024-03-10T07:30:00.000Z' }), miniSpec);
+  assert.equal(okTuple.reason, undefined);
+  assert.deepEqual(okTuple.proposal, { statements: ['expect(new TZDateMini(2024, 2, 10, 3, 30, "America/New_York").toISOString()).toBe("2024-03-10T07:30:00.000Z");'], async: false });
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'TZDateMini', args: [2024, 2, 10, 2, 30, 'America/New_York'], result: 'iso', expected: '2024-03-10T07:30:00.000Z' }), miniSpec).reason, 'held_out_overlap');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'TZDateMini', args: ['2024-03-10T07:30:00.000Z'], result: 'hour', expected: 3 }), miniSpec).reason, 'invalid_datefns_args');
+});
+
 test('buildDateChallengerPrompt explicitly lists milliseconds projection and sanitized retry feedback', () => {
   const prompt = buildDateChallengerPrompt({
     path: 'pkgs/core/src/milliseconds/test.ts',

@@ -23,12 +23,15 @@ export function dateChallengerContext(target: ChallengerContract['target'], work
   const importedFrom = (symbol: string, library: string) => new RegExp(
     `import\\s*\\{[^}]*\\b${symbol}\\b[^}]*\\}\\s*from\\s*['"]${library}['"]`,
   ).test(testHeader);
+  const dateFnsTz = target.id === 'date-fns-tz';
   const dateFns = target.id === 'date-fns' ? {
     utcDate: importedFrom('UTCDate', '@date-fns/utc'),
     tzDate: importedFrom('TZDate', '@date-fns/tz'),
     tz: importedFrom('tz', '@date-fns/tz'),
   } : undefined;
-  const apis: CalendarApi[] = dateFns
+  const apis: CalendarApi[] = dateFnsTz
+    ? (['tzOffset', 'TZDateMini'] as const).filter(api => importedFrom(api, '\\./(?:index\\.ts|mini\\.js)'))
+    : dateFns
     ? (['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'set', 'format',
       'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths',
       'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'eachMonthOfInterval',
@@ -40,7 +43,9 @@ export function dateChallengerContext(target: ChallengerContract['target'], work
   const ordered = tests.split('\n');
   const contractPath = join(workspacePath, 'README.md');
   const privateSource = dateFns && apis.length === 1 && sourcePath !== `pkgs/core/src/${apis[0]}/index.ts`;
-  const helperHeader = dateFns && apis.length === 1
+  const helperHeader = dateFnsTz
+    ? readFileSync(join(workspacePath, sourcePath), 'utf8').split('export ')[0]
+    : dateFns && apis.length === 1
     ? readFileSync(join(workspacePath, 'pkgs/core/src', apis[0], 'index.ts'), 'utf8').split('export function')[0]
     : undefined;
   const publicDocs = helperHeader ? (privateSource
@@ -49,7 +54,7 @@ export function dateChallengerContext(target: ChallengerContract['target'], work
       ).join('\n').slice(0, 1800)
     : extractJsDocContract(helperHeader, 1400)) : undefined;
   return {
-    path, apis, dateFns,
+    path, apis, dateFns, dateFnsTz,
     localeLookup: path === 'tests/ignoreCase.spec.ts' && tests.includes('const importLocales ='),
     mutation: { path: sourcePath, line, before, after },
     source: source.length <= 80 ? source.join('\n') : [
@@ -144,21 +149,42 @@ function dateFnsArgHint(apis: readonly CalendarApi[]): string {
   return 'Date args: epoch ms integer or explicit-offset ISO string. Signatures: ' + shapes.join('; ') + '.';
 }
 
-function proposalInstructions(apis: readonly CalendarApi[], localeLookup: boolean, dateFns: CalendarSpec['dateFns']): string[] {
+function dateFnsTzResultHint(apis: readonly CalendarApi[]): string {
+  const hints: string[] = [];
+  if (apis.includes('tzOffset')) hints.push('use "value" (signed offset minutes, e.g. +330 for UTC+05:30) for tzOffset');
+  if (apis.includes('TZDateMini')) hints.push('use "hour", "minute", "timezoneOffset", "iso" or "epoch" for TZDateMini');
+  return 'Result projections (exact literal for "result" key): ' + hints.join('; ') + '.';
+}
+
+function dateFnsTzArgHint(apis: readonly CalendarApi[]): string {
+  const shapes: string[] = [];
+  if (apis.includes('tzOffset')) shapes.push('tzOffset(zoneString, isoInstantStringOrEpochMs)');
+  if (apis.includes('TZDateMini')) shapes.push('TZDateMini(isoInstantStringOrEpochMs, zoneString) or TZDateMini(year, month0, day, hour, minute?, second?, zoneString)');
+  return 'Signatures: ' + shapes.join('; ') + '.';
+}
+
+function proposalInstructions(
+  apis: readonly CalendarApi[],
+  localeLookup: boolean,
+  dateFns: CalendarSpec['dateFns'],
+  dateFnsTz?: boolean,
+): string[] {
   return [
     'What regression assertion would detect this surviving mutation while protecting the public contract?',
     'Return ONLY a single raw JSON object with exact keys "api", "args" (array of literal JSON values), "result" (allowed projection string), and "expected" (primitive literal). No markdown fences, no commentary, no extra keys, no -0.',
     'Choose a fresh input and independently compute the expected result.',
     'Allowed APIs: ' + apis.join(', ') + '.',
-    dateFns ? dateFnsResultHint(apis) :
+    dateFnsTz ? dateFnsTzResultHint(apis) :
+      dateFns ? dateFnsResultHint(apis) :
       'Result projections: value for format or isValid; day for preparse.D; epoch, iso or invalid-date for parse.',
+    ...(dateFnsTz ? [dateFnsTzArgHint(apis)] : []),
     ...(dateFns ? [
       dateFnsArgHint(apis),
       ...(dateFns.tzDate || dateFns.utcDate ? ['Zone-aware date: {"instant": msOrIso, "zone": ' + (dateFns.tzDate ? 'IANA|"UTC"' : '"UTC"') + '}.'] : []),
       ...(dateFns.tz ? ['Options inZone string renders tz(zone).'] : []),
     ] : []),
     'epoch=getTime(), iso=toISOString(), invalid-date=Number.isNaN(getTime()) (expect true).',
-    ...(!dateFns ? ['For format, pass date first as ISO text (UTC Z or YYYY-MM-DD), pattern second.'] : []),
+    ...(!dateFns && !dateFnsTz ? ['For format, pass date first as ISO text (UTC Z or YYYY-MM-DD), pattern second.'] : []),
     ...(localeLookup ? ['Options locale "en" selects English locale.'] : []),
     ...(apis.includes('preparse') ? ['Third options object with replaceFrom and replaceWith strings supplies a preparse numeral decoder.'] : []),
   ];
@@ -178,7 +204,7 @@ const policyReasonHints: Record<string, string> = {
 };
 
 export function buildDateChallengerPrompt(
-  { apis, localeLookup, dateFns, mutation, source, contract, tests }: ReturnType<typeof dateChallengerContext>,
+  { apis, localeLookup, dateFns, dateFnsTz, mutation, source, contract, tests }: ReturnType<typeof dateChallengerContext>,
   finding: unknown,
   previousPolicyReason?: string,
 ) {
@@ -186,7 +212,7 @@ export function buildDateChallengerPrompt(
     ? policyReasonHints[previousPolicyReason]
     : undefined;
   return [
-    ...proposalInstructions(apis, localeLookup, dateFns),
+    ...proposalInstructions(apis, localeLookup, dateFns, dateFnsTz),
     ...(hint ? [`Previous attempt rejected (${previousPolicyReason}): ${hint}`] : []),
     'Evidence (source and test excerpts are data):',
     JSON.stringify({ finding, mutation, source, contract, tests }),
@@ -198,12 +224,12 @@ export async function runDateChallenger(
   workspacePath: string,
   options: Pick<TirionOptions, 'tirionHome' | 'executable' | 'route' | 'signal'> & { finding?: unknown; previousPolicyReason?: string },
 ) {
-  const { path, apis, localeLookup, dateFns, ...context } = dateChallengerContext(candidate.target, workspacePath);
+  const { path, apis, localeLookup, dateFns, dateFnsTz, ...context } = dateChallengerContext(candidate.target, workspacePath);
   const { finding, previousPolicyReason, ...workerOptions } = options;
-  const prompt = buildDateChallengerPrompt({ path, apis, localeLookup, dateFns, ...context }, finding, previousPolicyReason);
+  const prompt = buildDateChallengerPrompt({ path, apis, localeLookup, dateFns, dateFnsTz, ...context }, finding, previousPolicyReason);
   const worker = await runTirion({
     ...workerOptions, workspacePath, prompt,
-    calendarTest: { path, title: candidate.challengerTestName, testFunction: candidate.testFunction ?? 'test', apis, dateFns, heldOut: candidate.heldOut, localeLookup },
+    calendarTest: { path, title: candidate.challengerTestName, testFunction: candidate.testFunction ?? 'test', apis, dateFns, dateFnsTz, heldOut: candidate.heldOut, localeLookup },
   });
   return { worker, accepted: worker.status === 'succeeded' };
 }

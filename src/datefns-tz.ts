@@ -168,6 +168,7 @@ export function tzContractAssertions(target: DateFnsTzTarget): string[] {
     }
   }
   if (target === 'dateMini') {
+    // 1. Instant + zone wall-clock & offset checks (including DST spring-forward/fall-back & fractional offsets).
     for (const [iso, zone, hours, minutes, offsetMinutes] of [
       ['2024-03-10T06:30:00.000Z', 'America/New_York', 1, 30, 300],
       ['2024-03-10T07:30:00.000Z', 'America/New_York', 3, 30, 240],
@@ -175,10 +176,55 @@ export function tzContractAssertions(target: DateFnsTzTarget): string[] {
       ['2024-11-03T06:30:00.000Z', 'America/New_York', 1, 30, 300],
       ['2024-06-15T12:00:00.000Z', 'Asia/Kathmandu', 17, 45, -345],
       ['2024-06-15T12:00:00.000Z', 'America/St_Johns', 9, 30, 150],
+      ['2024-04-06T14:30:00.000Z', 'Australia/Lord_Howe', 1, 30, -660],
+      ['2024-04-06T15:30:00.000Z', 'Australia/Lord_Howe', 2, 0, -630],
+      ['2024-10-05T15:00:00.000Z', 'Australia/Lord_Howe', 1, 30, -630],
+      ['2024-10-05T16:00:00.000Z', 'Australia/Lord_Howe', 3, 0, -660],
+      ['2024-04-06T13:30:00.000Z', 'Pacific/Chatham', 3, 15, -825],
+      ['2024-04-06T14:30:00.000Z', 'Pacific/Chatham', 3, 15, -765],
+      ['2024-03-31T00:30:00.000Z', 'Europe/London', 0, 30, 0],
+      ['2024-03-31T01:30:00.000Z', 'Europe/London', 2, 30, -60],
+      ['2024-10-27T00:30:00.000Z', 'Europe/London', 1, 30, -60],
+      ['2024-10-27T01:30:00.000Z', 'Europe/London', 1, 30, 0],
+      // Historical LMT with seconds precision (positive & negative).
+      ['1900-01-01T00:00:00.000Z', 'Asia/Shanghai', 8, 5, -485.71666666666664],
+      ['1900-01-01T00:00:00.000Z', 'Europe/Paris', 0, 9, -9.35],
     ] as const) {
       add(`new TZDateMini(${JSON.stringify(iso)}, ${JSON.stringify(zone)}).getHours()`, hours);
       add(`new TZDateMini(${JSON.stringify(iso)}, ${JSON.stringify(zone)}).getMinutes()`, minutes);
       add(`new TZDateMini(${JSON.stringify(iso)}, ${JSON.stringify(zone)}).getTimezoneOffset()`, offsetMinutes);
+    }
+    // 2. Multi-argument wall-clock constructors across DST gaps, overlaps & fractional zones.
+    for (const [args, zone, expectedIso, expectedHour] of [
+      [[2024, 2, 10, 1, 30], 'America/New_York', '2024-03-10T06:30:00.000Z', 1],
+      [[2024, 2, 10, 2, 30], 'America/New_York', '2024-03-10T07:30:00.000Z', 3],
+      [[2024, 2, 10, 3, 30], 'America/New_York', '2024-03-10T07:30:00.000Z', 3],
+      [[2024, 10, 3, 1, 30], 'America/New_York', '2024-11-03T05:30:00.000Z', 1],
+      [[2024, 10, 3, 2, 30], 'America/New_York', '2024-11-03T07:30:00.000Z', 2],
+      [[2024, 2, 31, 0, 30], 'Europe/London', '2024-03-31T00:30:00.000Z', 0],
+      [[2024, 2, 31, 1, 30], 'Europe/London', '2024-03-31T01:30:00.000Z', 2],
+      [[2024, 9, 27, 1, 30], 'Europe/London', '2024-10-27T00:30:00.000Z', 1],
+      [[2024, 3, 7, 1, 30], 'Australia/Lord_Howe', '2024-04-06T14:30:00.000Z', 1],
+      [[2024, 9, 6, 2, 15], 'Australia/Lord_Howe', '2024-10-05T15:45:00.000Z', 3],
+      [[2024, 5, 15, 17, 45], 'Asia/Kathmandu', '2024-06-15T12:00:00.000Z', 17],
+      [[2024, 5, 15, 9, 30], 'America/St_Johns', '2024-06-15T12:00:00.000Z', 9],
+      [[2024, 5, 15, 17, 30], 'Asia/Kolkata', '2024-06-15T12:00:00.000Z', 17],
+    ] as const) {
+      add(`new TZDateMini(${args.join(', ')}, ${JSON.stringify(zone)}).toISOString()`, expectedIso);
+      add(`new TZDateMini(${args.join(', ')}, ${JSON.stringify(zone)}).getHours()`, expectedHour);
+    }
+    // 3. Single-component setter crossing DST boundaries & fractional offsets.
+    for (const [iso, zone, setter, val, expectedIso] of [
+      ['2024-03-10T05:30:00.000Z', 'America/New_York', 'setHours', 3, '2024-03-10T07:00:00.000Z'],
+      ['2024-11-03T04:30:00.000Z', 'America/New_York', 'setHours', 2, '2024-11-03T07:00:00.000Z'],
+      ['2024-03-09T06:30:00.000Z', 'America/New_York', 'setDate', 10, '2024-03-10T06:30:00.000Z'],
+      ['2024-03-10T08:30:00.000Z', 'America/New_York', 'setDate', 9, '2024-03-09T09:30:00.000Z'],
+      ['2024-01-15T12:00:00.000Z', 'America/New_York', 'setMonth', 6, '2024-07-15T11:00:00.000Z'],
+      ['2024-07-15T11:00:00.000Z', 'America/New_York', 'setMonth', 0, '2024-01-15T12:00:00.000Z'],
+      ['2024-06-15T12:00:00.000Z', 'Asia/Kathmandu', 'setHours', 12, '2024-06-15T06:15:00.000Z'],
+      ['2024-03-31T00:30:00.000Z', 'Europe/London', 'setHours', 2, '2024-03-31T01:00:00.000Z'],
+    ] as const) {
+      add(`(() => { const d = new TZDateMini(${JSON.stringify(iso)}, ${JSON.stringify(zone)}); d.${setter}(${val}); return d.toISOString(); })()`, expectedIso);
     }
   }
   return [...new Set(assertions)];

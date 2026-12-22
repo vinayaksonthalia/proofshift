@@ -38,3 +38,16 @@ test('tzOffset contract assertions include positive historical LMT offsets with 
   assert.ok(assertions.some(s => s.includes('"Asia/Tokyo"') && s.includes('1880-01-01T00:00:00Z')));
   assert.ok(assertions.some(s => s.includes('"Asia/Manila"') && s.includes('1890-01-01T00:00:00Z')));
 });
+
+test('dateMini contract assertions cover DST gaps, overlaps, multi-arg constructors, setters, and LMT', () => {
+  const assertions = tzContractAssertions('dateMini');
+  assert.ok(assertions.length >= 80, `expected >=80 assertions, got ${assertions.length}`);
+  assert.ok(assertions.some(s => s.includes('new TZDateMini(2024, 2, 10, 2, 30, "America/New_York").toISOString()')));
+  assert.ok(assertions.some(s => s.includes('setHours(3)')));
+  assert.ok(assertions.some(s => s.includes('"Asia/Shanghai"')));
+  assert.ok(assertions.some(s => s.includes('"Australia/Lord_Howe"')));
+  assert.ok(assertions.some(s => s.includes('"Pacific/Chatham"')));
+  for (const statement of assertions) {
+    assert.doesNotThrow(() => new Function(statement), statement);
+  }
+});
