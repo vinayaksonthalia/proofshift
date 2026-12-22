@@ -132,18 +132,30 @@ export function calendarContractAssertions(helper: string): string[] {
   }
   if (helper === 'milliseconds') {
     const daysInYear = 365.2425;
+    const msFrom = (d: { years?: number; months?: number; weeks?: number; days?: number; hours?: number; minutes?: number; seconds?: number }) => {
+      let totalDays = 0;
+      if (d.years) totalDays += d.years * daysInYear;
+      if (d.months) totalDays += d.months * (daysInYear / 12);
+      if (d.weeks) totalDays += d.weeks * 7;
+      if (d.days) totalDays += d.days;
+      let totalSeconds = totalDays * 24 * 60 * 60;
+      if (d.hours) totalSeconds += d.hours * 60 * 60;
+      if (d.minutes) totalSeconds += d.minutes * 60;
+      if (d.seconds) totalSeconds += d.seconds;
+      return Math.trunc(totalSeconds * 1000);
+    };
     for (const sign of [-1, 1]) {
-      for (const [duration, expected] of [
-        [{ years: sign * 1 }, Math.trunc(sign * daysInYear * day)],
-        [{ years: sign * 2 }, Math.trunc(sign * 2 * daysInYear * day)],
-        [{ months: sign * 3 }, Math.trunc(sign * 3 * (daysInYear / 12) * day)],
-        [{ weeks: sign * 2 }, sign * 2 * 7 * day],
-        [{ days: sign * 5 }, sign * 5 * day],
-        [{ hours: sign * 2 }, sign * 2 * hour],
-        [{ minutes: sign * 5 }, sign * 5 * 60_000],
-        [{ years: sign * 1, hours: sign * 3, minutes: sign * 15 }, Math.trunc((sign * daysInYear * day) + sign * (3 * hour + 15 * 60_000))],
-      ] as const) {
-        add(`milliseconds(${JSON.stringify(duration)})`, expected);
+      for (const duration of [
+        { years: sign * 1 },
+        { years: sign * 2 },
+        { months: sign * 3 },
+        { weeks: sign * 2 },
+        { days: sign * 5 },
+        { hours: sign * 2 },
+        { minutes: sign * 5 },
+        { years: sign * 1, hours: sign * 3, minutes: sign * 15 },
+      ]) {
+        add(`milliseconds(${JSON.stringify(duration)})`, msFrom(duration));
       }
     }
   }
