@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { renderMorningReport } from '../src/report.ts';
+import { renderCampaignReport, renderMorningReport } from '../src/report.ts';
 
 const sha = 'a'.repeat(40);
 const finding = { key: 'issue1', rule: 'typescript:S8786', message: 'Simplify the expression.', path: 'src/index.ts', line: 78, severity: 'MAJOR', status: 'OPEN' };
@@ -75,4 +75,67 @@ test('verified refactor headline requires independently accepted, revision-linke
   ]) {
     assert.match(renderMorningReport({ checkpoint: { ...verification, ...changed } }), /Acceptance unverified/);
   }
+});
+
+test('distinguishes local-accepted-pending-Cloud, renders receipt metadata, matrix disclosure, and campaign usage rollup', () => {
+  const localAccepted = {
+    ...checkpoint,
+    outcome: 'deferred',
+    reason: 'Independent agent accepted local test evidence; Cloud acceptance is pending.',
+    replay: { verdict: 'killed' },
+    heldOut: { verdict: 'killed' },
+    verifier: { decision: 'accept-tests' },
+    timezoneMatrix: {
+      configuredNodeZones: 378,
+      effectiveBrowserProfiles: 60,
+      totalBrowserProfiles: 66,
+      unsupportedBrowserProfiles: ['UTC-04:30'],
+    },
+    challengerAttempts: [{
+      attempt: 1,
+      worker: {
+        status: 'failed',
+        reason: 'assertion_policy_rejected',
+        policyReason: 'held_out_overlap',
+        errorCategory: 'policy',
+        effectiveModel: 'openai/gpt-oss-20b',
+        sessionId: 'sess-1',
+        inputTokens: 1200,
+        outputTokens: 80,
+        estimatedUsdMicros: 500,
+      },
+    }],
+  };
+  const single = renderMorningReport({ checkpoint: localAccepted });
+  assert.match(single, /Local tests accepted \(Cloud pending\)/);
+  assert.match(single, /policy: held_out_overlap/);
+  assert.match(single, /category: policy/);
+  assert.match(single, /model: openai\/gpt-oss-20b/);
+  assert.match(single, /Configured Node TZ labels: <strong>378<\/strong>/);
+  assert.match(single, /Chromium selectable profiles: <strong>60 of 66<\/strong>/);
+  assert.match(single, /local notional estimate ≠ billed \$0 free-tier spend/);
+
+  const campaign = renderCampaignReport({
+    schemaVersion: 1,
+    campaignId: 'camp-1',
+    planContext: 'ctx',
+    startedAt: '2026-12-22T00:00:00.000Z',
+    updatedAt: '2026-12-22T01:00:00.000Z',
+    entries: [{
+      candidate: { targetId: 'date-fns', revision: sha, candidateId: 'cand-1' },
+      directory: 'candidate-1',
+      status: 'done',
+      attempts: 1,
+      retries: 0,
+      outcome: 'deferred',
+    }],
+    events: [],
+  }, () => localAccepted as any);
+  assert.match(campaign, /<dt>Local tests accepted \(Cloud pending\)<\/dt><dd>1<\/dd>/);
+  assert.match(campaign, /Input tokens 1200 · Output tokens 80/);
+  assert.match(campaign, /local notional estimate ≠ billed \$0 free-tier spend/);
+  // Absent matrix metadata must not invent hardcoded counts.
+  const plain = renderMorningReport({ checkpoint: { ...checkpoint, outcome: 'deferred' } });
+  assert.doesNotMatch(plain, /Configured Node TZ labels/);
+  assert.doesNotMatch(plain, /Chromium selectable profiles/);
 });

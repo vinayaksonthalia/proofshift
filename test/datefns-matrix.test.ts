@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { loadExhaustionLedger } from '../src/datefns-audit.ts';
 import { dateFnsVerification } from '../src/datefns-matrix.ts';
 import { dateFnsCaseKey } from '../src/datefns-probes.ts';
 import { calendarContractAssertions, tokenContractAssertions } from '../src/datefns-followup-probes.ts';
@@ -63,7 +64,7 @@ test('holding out a reversed date pair requires a different input', () => {
 test('follow-up corpora describe distinct documented input cases with syntactically valid assertions', () => {
   for (const [build, names] of [
     [calendarContractAssertions, ['addMonths', 'differenceInBusinessDays', 'set', 'eachMonthOfInterval',
-      'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration', 'getOverlappingDaysInIntervals']],
+      'eachQuarterOfInterval', 'eachYearOfInterval', 'intervalToDuration', 'milliseconds', 'getOverlappingDaysInIntervals']],
     [tokenContractAssertions, ['parse', 'format']],
   ] as const) {
     for (const helper of names) {
@@ -199,4 +200,34 @@ process.exitCode = Number(state === 'failed');
   assert.ok(readdirSync(runDir).some(file => file.startsWith('datefns-chromium-profiles-pristine-')));
   assert.ok(readdirSync(runDir).some(file => file.startsWith('datefns-chromium-pristine-')));
   assert.equal(git(['status', '--porcelain']), '');
+});
+
+test('loadExhaustionLedger validates schema, rejects symlinks and oversized files, and merges IDs', t => {
+  const root = mkdtempSync(join(tmpdir(), 'proofshift-ledger-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const valid = join(root, 'ledger.json');
+  writeFileSync(valid, JSON.stringify({
+    version: 1,
+    exhausted: ['parseiso-276-c83e6159a8', 'drop-yrs'],
+    excludedPrior: ['parseiso-319-5f6cb2cdad', 'parseiso-276-25b254ac66'],
+  }));
+  const loaded = loadExhaustionLedger(valid);
+  assert.deepEqual([...loaded].sort(), [
+    'drop-yrs',
+    'parseiso-276-25b254ac66',
+    'parseiso-276-c83e6159a8',
+    'parseiso-319-5f6cb2cdad',
+  ]);
+  const badId = join(root, 'bad-id.json');
+  writeFileSync(badId, JSON.stringify({ exhausted: ['../escape'] }));
+  assert.throws(() => loadExhaustionLedger(badId), /Invalid exhaustion ledger candidate ID/);
+  const empty = join(root, 'empty.json');
+  writeFileSync(empty, JSON.stringify({ version: 1 }));
+  assert.throws(() => loadExhaustionLedger(empty), /no candidate lists/);
+  const huge = join(root, 'huge.json');
+  writeFileSync(huge, JSON.stringify({ exhausted: ['a'.repeat(210_000)] }));
+  assert.throws(() => loadExhaustionLedger(huge), /Invalid exhaustion ledger file/);
+  const link = join(root, 'link.json');
+  symlinkSync(valid, link);
+  assert.throws(() => loadExhaustionLedger(link), /Invalid exhaustion ledger file/);
 });

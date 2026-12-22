@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { calendarProposal } from '../src/calendar-proposal.ts';
-import { buildDateChallengerPrompt } from '../src/workflow-date.ts';
+import { calendarProposal, evaluateCalendarProposal } from '../src/calendar-proposal.ts';
+import { buildDateChallengerPrompt, dateChallengerContext } from '../src/workflow-date.ts';
 
 test('calendar worker handoff excludes curated and held-out assertions', () => {
   const context = {
@@ -90,4 +93,90 @@ test('renders typed calendar intervals, components and duration projections', ()
     ['expect(set(new UTCDate(1000), {"hours":0}).getTime()).toBe(1000);']);
   assert.equal(calendarProposal(JSON.stringify({ ...setProposal, args: [setProposal.args[0], { eval: 0 }] }),
     { ...spec, apis: ['set'] }), undefined);
+});
+
+test('date-fns prompt uses helper JSDoc contract, trims long sources, and scopes instructions to allowed APIs', t => {
+  const root = mkdtempSync(join(tmpdir(), 'proofshift-date-context-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const indexPath = 'pkgs/core/src/formatDistance/index.ts';
+  const testPath = 'pkgs/core/src/formatDistance/test.ts';
+  mkdirSync(dirname(join(root, indexPath)), { recursive: true });
+  writeFileSync(join(root, 'README.md'), 'BADGE MARKETING README NEVER USE THIS');
+  const bodyLines = Array.from({ length: 120 }, (_, i) => `  const line${i} = ${i};`).join('\n');
+  writeFileSync(join(root, indexPath), [
+    '/**',
+    ' * @name formatDistance',
+    ' * @category Common Helpers',
+    ' * @summary Return the distance between the given dates in words.',
+    ' * @description',
+    ' * Return the distance between dates using standard rounding thresholds.',
+    ' * **You don\'t need date-fns\\***:',
+    ' * Promo text to strip.',
+    ' * @example',
+    ' * const ignoredExample = true;',
+    ' */',
+    'export function formatDistance() {',
+    bodyLines,
+    '}',
+  ].join('\n'));
+  writeFileSync(join(root, testPath), [
+    'import { expect, it } from "vitest";',
+    'import { TZDate } from "@date-fns/tz";',
+    'import { formatDistance } from "./index.ts";',
+    ...Array.from({ length: 60 }, (_, i) => `it("case ${i}", () => { expect(${i}).toBe(${i}); });`),
+    'it("offset check", () => { expect(formatDistance(new TZDate(0, "UTC"), new TZDate(0, "UTC"))).toBe("less than a minute"); });',
+  ].join('\n'));
+  const ctx = dateChallengerContext({
+    id: 'date-fns', repository: 'https://github.com/date-fns/date-fns.git', revision: '0'.repeat(40),
+    install: [], tests: [], testPaths: [testPath],
+    mutation: { path: indexPath, line: 80, sourceSha256: '0'.repeat(64), before: 'line65', after: 'line66' },
+  }, root);
+  assert.ok(ctx.contract?.includes('standard rounding thresholds'));
+  assert.ok(!ctx.contract?.includes('BADGE MARKETING README'));
+  assert.ok(!ctx.contract?.includes('Promo text to strip'));
+  assert.ok(!ctx.contract?.includes('ignoredExample'));
+  assert.ok(ctx.source.includes('/* … */'));
+  assert.ok(ctx.source.split('\n').length < 70);
+  assert.ok(ctx.tests.split('\n').length <= 30);
+  const prompt = buildDateChallengerPrompt(ctx, { ruleId: 'sonarjs/cognitive-complexity' });
+  assert.ok(prompt.includes('Allowed APIs: formatDistance.'));
+  assert.ok(!prompt.includes('eachMonthOfInterval'));
+  assert.ok(!prompt.includes('intervalToDuration'));
+  assert.ok(!prompt.includes('parseISO/parseJSON'));
+});
+
+test('evaluateCalendarProposal returns all sanitized rejection reason codes while preserving calendarProposal compatibility', () => {
+  const dateFns = { utcDate: false, tzDate: false, tz: false };
+  const dateSpec = { apis: ['parseISO'] as const, dateFns, heldOut: ['expect(parseISO("2023-02-01T12:00:00+02:35").getTime()).toBe(1);'] };
+  const legacySpec = { apis: ['parse', 'format'] as const, heldOut: [] };
+
+  const ok = evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00+02:35'], result: 'epoch', expected: 1709177100000 }), dateSpec);
+  assert.equal(ok.reason, undefined);
+  assert.deepEqual(ok.proposal, calendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00+02:35'], result: 'epoch', expected: 1709177100000 }), dateSpec));
+
+  assert.equal(evaluateCalendarProposal(42, dateSpec).reason, 'answer_not_string_or_oversized');
+  assert.equal(evaluateCalendarProposal('x'.repeat(4097), dateSpec).reason, 'answer_not_string_or_oversized');
+  assert.equal(evaluateCalendarProposal('{not-json', dateSpec).reason, 'invalid_json');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO' }), dateSpec).reason, 'invalid_shape');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'format', args: ['x'], result: 'value', expected: 'y' }), dateSpec).reason, 'disallowed_api');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['x'], result: 'value', expected: 'y' }), dateSpec).reason, 'disallowed_result');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: [['nested']], result: 'epoch', expected: 1 }), dateSpec).reason, 'invalid_args_literal');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00Z'], result: 'epoch', expected: '1' }), dateSpec).reason, 'expected_type_mismatch');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00Z'], result: 'invalid-date', expected: false }), dateSpec).reason, 'expected_type_mismatch');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2023-02-01T12:00:00+02:35'], result: 'epoch', expected: 1 }), dateSpec).reason, 'held_out_overlap');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00Z', {}, {}], result: 'epoch', expected: 1 }), dateSpec).reason, 'invalid_datefns_args');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'format', args: ['not-a-date', 'YYYY'], result: 'value', expected: '2024' }), legacySpec).reason, 'invalid_legacy_args');
+});
+
+test('validates milliseconds duration proposals strictly and rejects held-out overlap or unknown keys', () => {
+  const dateFns = { utcDate: false, tzDate: false, tz: false };
+  const spec = { apis: ['milliseconds'] as const, dateFns, heldOut: ['expect(milliseconds({"years":-1})).toBe(-31556952000);'] };
+  const valid = evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ years: -2 }], result: 'value', expected: -63113904000 }), spec);
+  assert.equal(valid.reason, undefined);
+  assert.deepEqual(valid.proposal, { statements: ['expect(milliseconds({"years":-2})).toBe(-63113904000);'], async: false });
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ years: -1 }], result: 'value', expected: -31556952000 }), spec).reason, 'held_out_overlap');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ eval: 1 }], result: 'value', expected: 1 }), spec).reason, 'invalid_datefns_args');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{}], result: 'value', expected: 0 }), spec).reason, 'invalid_datefns_args');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ seconds: 10001 }], result: 'value', expected: 1 }), spec).reason, 'invalid_datefns_args');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ years: 1 }], result: 'epoch', expected: 1 }), spec).reason, 'disallowed_result');
 });

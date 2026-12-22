@@ -19,13 +19,14 @@ const extendedHelpers = [
 const extendedComplexityThreshold = 5;
 const calendarHelpers = [
   'addMonths', 'differenceInBusinessDays', 'eachMonthOfInterval', 'eachQuarterOfInterval',
-  'eachYearOfInterval', 'getOverlappingDaysInIntervals', 'intervalToDuration', 'set',
+  'eachYearOfInterval', 'getOverlappingDaysInIntervals', 'intervalToDuration', 'milliseconds', 'set',
 ] as const;
 export const tokenFiles = [
   { helper: 'parse', source: 'parse/_lib/utils.ts' },
   { helper: 'parse', source: 'parse/_lib/parsers/DateParser.ts' },
   { helper: 'parse', source: 'parse/_lib/parsers/DayOfYearParser.ts' },
   { helper: 'parse', source: 'parse/_lib/parsers/Hour1to12Parser.ts' },
+  { helper: 'parse', source: 'parse/_lib/parsers/Hour0To11Parser.ts' },
   { helper: 'format', source: '_lib/format/formatters/index.ts' },
   { helper: 'format', source: '_lib/format/lightFormatters/index.ts' },
 ] as const;
@@ -244,9 +245,10 @@ export function planDateFns(repositoryPath: string, tools: string, pnpm: string,
   const files = tokens ? tokenFiles : scope.map(helper => ({ helper, source: helper + '/index.ts' }));
   for (const { helper, source: sourcePath } of files) {
     const threshold = (calendar || tokens) ?
-      (['addMonths/index.ts', 'getOverlappingDaysInIntervals/index.ts', 'parse/_lib/parsers/DateParser.ts',
-        'parse/_lib/parsers/DayOfYearParser.ts', 'parse/_lib/parsers/Hour1to12Parser.ts',
-        '_lib/format/lightFormatters/index.ts'].includes(sourcePath) ? 3 : extendedComplexityThreshold) :
+      (sourcePath === 'parse/_lib/parsers/Hour0To11Parser.ts' ? 2 :
+        ['addMonths/index.ts', 'getOverlappingDaysInIntervals/index.ts', 'parse/_lib/parsers/DateParser.ts',
+          'parse/_lib/parsers/DayOfYearParser.ts', 'parse/_lib/parsers/Hour1to12Parser.ts',
+          '_lib/format/lightFormatters/index.ts'].includes(sourcePath) ? 3 : extendedComplexityThreshold) :
       (extendedHelpers as readonly string[]).includes(helper) ? extendedComplexityThreshold : undefined;
     const path = `pkgs/core/src/${sourcePath}`;
     const testPath = `pkgs/core/src/${helper}/test.ts`;
