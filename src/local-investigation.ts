@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { runEngineer } from './agents.ts';
 import type { CampaignCandidate } from './campaign.ts';
+import { configureTirionHome } from './cli-config.ts';
 import { buildDateTestPatch } from './date-investigation.ts';
 import { verifyMutation, type MutationEvidence, type MutationTarget } from './mutation.ts';
 import { workerRouteForAttempt, type TirionRoute } from './worker.ts';
@@ -105,21 +110,53 @@ export async function runLocalInvestigation({
         }
         case 'challenge': {
           if (state.challengerAttempts.length >= maxAttempts) { defer('Local challenger attempts exhausted.'); break; }
+          const previousAttempt = state.challengerAttempts.at(-1);
           const attempt = { attempt: state.challengerAttempts.length + 1 } as typeof state.challengerAttempts[number];
-          const selectedRoute = workerRouteForAttempt(agents.worker, state.challengerAttempts.at(-1)?.worker);
+          const selectedRoute = workerRouteForAttempt(agents.worker, previousAttempt?.worker);
+          const switchedRoute = selectedRoute.provider !== agents.worker.provider || selectedRoute.model !== agents.worker.model;
+          const sameRouteAsPrevious = previousAttempt?.worker &&
+            previousAttempt.worker.provider === selectedRoute.provider &&
+            previousAttempt.worker.model === selectedRoute.model;
+          const waitMs = sameRouteAsPrevious && previousAttempt.worker.reason === 'provider_unavailable' &&
+            typeof previousAttempt.worker.retryAfterMs === 'number' && previousAttempt.worker.retryAfterMs > 0
+            ? Math.min(previousAttempt.worker.retryAfterMs, 65_000)
+            : 0;
+          if (waitMs > 0) {
+            await delay(waitMs, undefined, { signal }).catch(error => {
+              if (!signal.aborted) throw error;
+            });
+            if (signal.aborted) break;
+          }
           state.challengerAttempts.push(attempt);
           run.save('challenge', 'local_challenger_started', attempt.attempt);
           let patch: string | undefined;
+          let fallbackHome: string | undefined;
           try {
+            if (switchedRoute) {
+              fallbackHome = mkdtempSync(join(tmpdir(), 'falsegreen-fallback-home-'));
+              configureTirionHome(fallbackHome, selectedRoute);
+            }
+            const tirionHome = fallbackHome ?? agents.tirionHome;
             patch = await withScratch(repositoryPath, target.revision, async workspacePath => {
               const result = await runDateChallenger({ target, heldOut, challengerTestName, testFunction }, workspacePath, {
-                tirionHome: agents.tirionHome, executable: agents.executable, route: selectedRoute, signal, finding: localFinding,
+                tirionHome, executable: agents.executable, route: selectedRoute, signal, finding: localFinding,
               });
               attempt.worker = result.worker;
+              const routeVerified = !switchedRoute || (
+                result.worker.provider === selectedRoute.provider &&
+                result.worker.model === selectedRoute.model &&
+                result.worker.effectiveModel === selectedRoute.model
+              );
+              if (result.accepted && !routeVerified) {
+                attempt.reason = 'local_challenger_route_mismatch';
+                return undefined;
+              }
               return result.accepted ? capturePatch(workspacePath, target.testPaths) : undefined;
             });
           } catch {
             attempt.reason = 'local_challenger_patch_rejected';
+          } finally {
+            if (fallbackHome) rmSync(fallbackHome, { recursive: true, force: true });
           }
           if (signal.aborted) break;
           if (!patch) { run.save('challenge', 'local_challenger_rejected', attempt.attempt); break; }

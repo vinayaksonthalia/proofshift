@@ -36,7 +36,7 @@ const { argv, cwd, env } = process;
 const expected = ${JSON.stringify({"--cd": workspacePath, "--mode": proposal ? "ask" : "build", "--access": "workspace", "--prompt": "-", "--format": "result-json", "--timeout": "5", "--prompt-permission-mode": "fail-on-ask", "--build-provider-profile": "ollama", "--build-base-model": "gemma4:12b-mlx"})};
 const args = argv.slice(2);
 if (Object.entries(expected).some(([option, value]) => args[args.indexOf(option) + 1] !== value) ||
-    !['required', 'external'].includes(args[args.indexOf('--shell-sandbox') + 1]) ||
+    args[args.indexOf('--shell-sandbox') + 1] !== 'required' ||
     !args.includes('--in-process') || !args.includes('--ephemeral') ||
     args.includes("--allow-network") || args.includes(${JSON.stringify(prompt)}) ||
     readFileSync(0, 'utf8') !== ${JSON.stringify(prompt)} ||
@@ -204,4 +204,188 @@ test("uses the separate GPT-OSS 20B worker quota only after Qwen provider failur
   assert.equal(workerRouteForAttempt(primary, { status: "failed", durationMs: 0, reason: "assertion_policy_rejected" }), primary);
   assert.equal(workerRouteForAttempt(primary, { status: "failed", durationMs: 0, reason: "provider_unavailable" }), fallback);
   assert.throws(() => workerRouteForAttempt({ ...primary, fallback: { ...fallback, model: primary.model } }, { status: "failed", durationMs: 0, reason: "provider_unavailable" }));
+});
+
+function setupWithRoute(
+  context: TestContext,
+  route: { provider: "ollama" | "groq" | "openrouter"; model: string; apiKey?: string },
+  outcome: unknown,
+  exitCode = 0,
+  stderr = sentinel,
+  proposal = true,
+) {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "falsegreen-worker-route-test-")));
+  const workspacePath = join(directory, "worktree");
+  const tirionHome = join(directory, "home");
+  const executable = join(directory, "fake-tirion");
+  mkdirSync(workspacePath);
+  mkdirSync(tirionHome, { mode: 0o700 });
+  context.after(() => { rmSync(directory, { recursive: true, force: true }); });
+  writeFileSync(executable, `#!${process.execPath}
+const args = process.argv.slice(2);
+const val = k => args[args.indexOf(k) + 1];
+if (val('--build-provider-profile') !== ${JSON.stringify(route.provider)} ||
+    val('--build-base-model') !== ${JSON.stringify(route.model)}) process.exit(76);
+if (${JSON.stringify(route.provider)} === 'groq') {
+  if (val('--reasoning-effort') !== 'low') process.exit(77);
+  if (${JSON.stringify(proposal)} && val('--max-output-tokens') !== ${JSON.stringify(route.model === "openai/gpt-oss-120b" ? "2300" : "512")}) process.exit(78);
+}
+console.error(${JSON.stringify(stderr)});
+console.log(${JSON.stringify(typeof outcome === "string" ? outcome : JSON.stringify(outcome))});
+process.exit(${exitCode});
+`, { mode: 0o700 });
+  return {
+    workspacePath, tirionHome, executable, prompt: "test prompt", timeoutSeconds: 5, route,
+    ...(proposal ? { testAppend: { path: "fixture.txt", title: "parses years", heldOutInput: "-3 YRS" } } : {}),
+  };
+}
+
+test("classifies Groq 429 and TPD quota errors as provider_unavailable even with missing metadata or exit 1", async context => {
+  // Real Tirion shape on Groq 429: exit 1, exit_classification "failure", stderr has "error: provider request failed: Groq 429 ..."
+  const groq429 = {
+    schema_version: 1,
+    session_id: "sess_1234567890abcdef",
+    provider: "groq",
+    configured_model: "qwen/qwen3.8-27b",
+    exit_code: 1,
+    exit_classification: "failure",
+    outcome: { status: "failed" },
+  };
+  const r1 = await runTirion(setupWithRoute(
+    context,
+    { provider: "groq", model: "qwen/qwen3.8-27b", apiKey: sentinel },
+    groq429,
+    1,
+    `error: provider request failed: Groq 429 rate limit exceeded, try again in 12.5s ${sentinel}`,
+  ));
+  assert.equal(r1.status, "failed");
+  assert.equal(r1.reason, "provider_unavailable");
+  assert.equal(r1.errorCategory, "rate_limited");
+  assert.equal(r1.retryAfterMs, 12500);
+  assert.ok(!JSON.stringify(r1).includes(sentinel));
+
+  // Missing session_id / malformed receipt with explicit exit_classification still classifies safely and never succeeds
+  const r2 = await runTirion(setupWithRoute(
+    context,
+    { provider: "groq", model: "qwen/qwen3.8-27b", apiKey: sentinel },
+    { exit_classification: "rate_limited", exit_code: 1 },
+    1,
+    sentinel,
+  ));
+  assert.equal(r2.status, "failed");
+  assert.equal(r2.reason, "provider_unavailable");
+  assert.equal(r2.errorCategory, "rate_limited");
+
+  // TPD quota exhaustion on malformed stdout still classifies as quota_exhausted
+  const r3 = await runTirion(setupWithRoute(
+    context,
+    { provider: "groq", model: "qwen/qwen3.8-27b", apiKey: sentinel },
+    "not json " + sentinel,
+    1,
+    `error: provider request failed: Groq 429 tokens per day (TPD) exceeded, Retry-After: 999`,
+  ));
+  assert.equal(r3.status, "failed");
+  assert.equal(r3.reason, "provider_unavailable");
+  assert.equal(r3.errorCategory, "quota_exhausted");
+  assert.equal(r3.retryAfterMs, 120000); // capped
+  assert.ok(!JSON.stringify(r3).includes(sentinel));
+});
+
+test("does not classify HTTP 400/401/403, incomplete recovery_exhausted, or provider mismatch as provider_unavailable", async context => {
+  const groqBase = {
+    schema_version: 1,
+    session_id: "sess_1234567890abcdef",
+    provider: "groq",
+    configured_model: "qwen/qwen3.8-27b",
+    exit_code: 1,
+    exit_classification: "failure",
+    outcome: { status: "failed" },
+  };
+  const auth = await runTirion(setupWithRoute(
+    context,
+    { provider: "groq", model: "qwen/qwen3.8-27b", apiKey: sentinel },
+    groqBase,
+    1,
+    "error: provider request failed: Groq 401 unauthorized",
+  ));
+  assert.equal(auth.reason, "worker_failed");
+  assert.equal(auth.errorCategory, "provider_error");
+
+  const incomplete = await runTirion(setupWithRoute(
+    context,
+    { provider: "groq", model: "qwen/qwen3.8-27b", apiKey: sentinel },
+    { ...groqBase, exit_classification: "incomplete", outcome: { status: "incomplete", reason: "recovery_exhausted" } },
+    1,
+    "tirion: incomplete",
+  ));
+  assert.equal(incomplete.reason, "worker_failed");
+  assert.equal(incomplete.errorCategory, "incomplete");
+
+  const mismatch = await runTirion(setupWithRoute(
+    context,
+    { provider: "groq", model: "qwen/qwen3.8-27b", apiKey: sentinel },
+    { ...groqBase, effective_model: "openai/gpt-oss-20b" },
+    1,
+    "error: provider request failed: Groq 429 rate limit",
+  ));
+  assert.equal(mismatch.reason, "worker_failed");
+  assert.equal(mismatch.errorCategory, "provider_mismatch");
+});
+
+test("enforces effective_model and served_model verification on success and failover", async context => {
+  const route = { provider: "groq" as const, model: "openai/gpt-oss-20b", apiKey: sentinel };
+  const ok = {
+    schema_version: 1,
+    session_id: "sess_1234567890abcdef",
+    provider: "groq",
+    configured_model: "openai/gpt-oss-20b",
+    effective_model: "openai/gpt-oss-20b",
+    exit_code: 0,
+    outcome: { status: "completed" },
+    incomplete: false,
+    sandbox_degraded: false,
+    approval_bypass: false,
+    final_text: JSON.stringify({ input: "2 yrs", expected: 63115200000 }),
+    usage: { session: { input_tokens: 100, output_tokens: 20, estimated_usd_micros: 0, provider_requests: [{ requested_provider: "groq", requested_model: "openai/gpt-oss-20b", served_model: "openai/gpt-oss-20b" }] } },
+  };
+  const optsOk = setupWithRoute(context, route, ok);
+  initFixture(optsOk.workspacePath);
+  const resOk = await runTirion({ ...optsOk, requireEffectiveModel: true });
+  assert.equal(resOk.status, "succeeded");
+  assert.equal(resOk.effectiveModel, "openai/gpt-oss-20b");
+
+  // Missing effective_model must fail when requireEffectiveModel is true
+  const missingEff = { ...ok, effective_model: undefined };
+  const optsMissing = setupWithRoute(context, route, missingEff);
+  initFixture(optsMissing.workspacePath);
+  const resMissing = await runTirion({ ...optsMissing, requireEffectiveModel: true });
+  assert.equal(resMissing.status, "failed");
+
+  // Mismatched served_model must fail even if effective_model matches
+  const badServed = {
+    ...ok,
+    usage: { session: { provider_requests: [{ requested_provider: "groq", requested_model: "openai/gpt-oss-20b", served_model: "qwen/qwen3.8-27b" }] } },
+  };
+  const optsBadServed = setupWithRoute(context, route, badServed);
+  initFixture(optsBadServed.workspacePath);
+  const resBadServed = await runTirion(optsBadServed);
+  assert.equal(resBadServed.status, "failed");
+
+  // Missing receipt metadata with exit 0 must NEVER succeed
+  const optsNoMeta = setupWithRoute(context, route, { exit_code: 0, final_text: ok.final_text });
+  initFixture(optsNoMeta.workspacePath);
+  const resNoMeta = await runTirion(optsNoMeta);
+  assert.equal(resNoMeta.status, "failed");
+});
+
+test("rejects self-fallback even for openrouter free models and routes Groq 429 cleanly to GPT-OSS 20B", () => {
+  const free = { provider: "openrouter" as const, model: "google/gemma-4-31b-it:free", apiKey: sentinel };
+  assert.throws(() => workerRouteForAttempt({ ...free, fallback: free }, { status: "failed", durationMs: 0, reason: "provider_unavailable" }));
+  const qwen = { provider: "groq" as const, model: "qwen/qwen3.8-27b", apiKey: sentinel };
+  const gptOss = { provider: "groq" as const, model: "openai/gpt-oss-20b", apiKey: sentinel };
+  // Simulated genuine failover chain: primary fails with provider_unavailable -> attempt 2 switches -> attempt 3 stays sticky on fallback
+  const r2 = workerRouteForAttempt({ ...qwen, fallback: gptOss }, { status: "failed", durationMs: 1300, reason: "provider_unavailable", errorCategory: "quota_exhausted" });
+  assert.deepEqual(r2, gptOss);
+  const r3 = workerRouteForAttempt({ ...qwen, fallback: gptOss }, { status: "failed", durationMs: 1400, provider: "groq", model: "openai/gpt-oss-20b", reason: "assertion_policy_rejected" });
+  assert.deepEqual(r3, gptOss);
 });

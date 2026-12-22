@@ -30,13 +30,16 @@ export function route(prefix: "AGENT" | "WORKER"): TirionRoute {
 export function configureTirionHome(home: string, worker: TirionRoute) {
   const config = join(home, "config");
   mkdirSync(config, { recursive: true, mode: 0o700 });
-  const authorization = worker.provider === "ollama" ? 'source = "none"' :
-    'source = "environment"\nname = ' + JSON.stringify(worker.provider === "groq" ? "GROQ_API_KEY" : "OPENROUTER_API_KEY");
+  const authBlock = (provider: TirionRoute["provider"]) => {
+    const auth = provider === "ollama" ? 'source = "none"' :
+      'source = "environment"\nname = ' + JSON.stringify(provider === "groq" ? "GROQ_API_KEY" : "OPENROUTER_API_KEY");
+    return [`[provider_profiles.${provider}.authentication.primary]`, auth];
+  };
   const roles = ["build", "ask", "plan", "freehand", "orchestrate", "utility"];
   writeFileSync(join(config, "user-settings.toml"), [
     `build_base_model_fallback = ${JSON.stringify(worker.model)}`,
-    `[provider_profiles.${worker.provider}.authentication.primary]`, authorization,
-    ...(worker.fallback?.provider === "openrouter" ? ['[provider_profiles.openrouter.authentication.primary]', 'source = "environment"', 'name = "OPENROUTER_API_KEY"'] : []),
+    ...authBlock(worker.provider),
+    ...(worker.fallback && worker.fallback.provider !== worker.provider ? authBlock(worker.fallback.provider) : []),
     "[model_profiles.falsegreen]", `provider_profile = "${worker.provider}"`, `base_model = ${JSON.stringify(worker.model)}`,
     "[roles]", ...roles.map(role => role + ' = "falsegreen"'),
     "[routing]", "enabled = false", "judge_enabled = false",

@@ -17,11 +17,22 @@ export type TirionReceiptStatus =
   | "timed_out"
   | "cancelled";
 
+export type TirionErrorCategory =
+  | "rate_limited"
+  | "quota_exhausted"
+  | "provider_unavailable"
+  | "provider_error"
+  | "incomplete"
+  | "malformed_receipt"
+  | "provider_mismatch"
+  | "worker_failed";
+
 export interface TirionReceipt {
   status: TirionReceiptStatus;
   durationMs: number;
   provider?: string;
   model?: string;
+  effectiveModel?: string;
   sessionId?: string;
   omegaSessionId?: string;
   exitCode?: number;
@@ -29,6 +40,8 @@ export interface TirionReceipt {
   outputTokens?: number;
   estimatedUsdMicros?: number;
   reason?: string;
+  errorCategory?: TirionErrorCategory;
+  retryAfterMs?: number;
   sandbox?: "omega-confined";
   authoredTest?: "json-proposal-v1";
 }
@@ -54,6 +67,8 @@ export interface TirionOptions {
   testAppend?: { path: string; title: string; heldOutInput: string };
   signal?: AbortSignal;
   route?: TirionRoute;
+  /** Require positive effective_model === route.model verification for success (used on failover). */
+  requireEffectiveModel?: boolean;
 }
 
 /** Routes are explicitly pinned; the Groq route requires an operator-owned free account. */
@@ -85,6 +100,9 @@ export function workerRouteForAttempt(route: TirionRoute, previous?: TirionRecei
   if (route.fallback && previous &&
       (previous.reason === "provider_unavailable" || previous.provider === route.fallback.provider && previous.model === route.fallback.model)) {
     assertFreeRoute(route.fallback);
+    if (route.fallback.provider === route.provider && route.fallback.model === route.model) {
+      throw new Error("Fallback model must be explicitly free and authorized");
+    }
     const groqFallback = route.provider === "groq" && route.model === "qwen/qwen3.8-27b" &&
       route.fallback.provider === "groq" && route.fallback.model === "openai/gpt-oss-20b";
     const freeRouterFallback = route.fallback.provider === "openrouter" && route.fallback.model.endsWith(":free");
@@ -165,29 +183,34 @@ interface ReceiptMeta {
   sessionId: string;
   provider: string;
   model: string;
+  effectiveModel?: string;
   inputTokens?: number;
   outputTokens?: number;
   estimatedUsdMicros?: number;
 }
 
-/**
- * Parse a JSON string emitted on stdout by tirion.
- * Returns undefined if parsing fails or required fields are missing.
- */
-function receiptMetadata(
-  stdout: string,
-  expectedProvider: string,
-  expectedModel: string,
-  outerSandboxVerified = false
-): ReceiptMeta | undefined {
-  let obj: any;
+function parseReceiptJson(stdout: string): Record<string, unknown> | undefined {
   try {
-    obj = JSON.parse(stdout);
+    const parsed: unknown = JSON.parse(stdout);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
   } catch {
     return undefined;
   }
+}
 
-  // basic shape checks
+/**
+ * Verify strict receipt metadata from a parsed Tirion result-json object.
+ * Returns undefined if required identity fields are missing or mismatched.
+ */
+function receiptMetadata(
+  obj: Record<string, unknown> | undefined,
+  expectedProvider: string,
+  expectedModel: string,
+  outerSandboxVerified = false,
+  requireEffectiveModel = false
+): ReceiptMeta | undefined {
   if (
     !obj || typeof obj.provider !== "string" ||
     typeof obj.configured_model !== "string" ||
@@ -201,14 +224,36 @@ function receiptMetadata(
   const sessionId = obj.session_id;
   if (!/^sess_[a-f0-9]{16}$/.test(sessionId)) return undefined;
 
-  const outcome = obj.outcome ?? {};
+  const outcome = obj.outcome && typeof obj.outcome === "object" && !Array.isArray(obj.outcome)
+    ? (obj.outcome as Record<string, unknown>)
+    : {};
   const statusCompleted = outcome.status === "completed";
   const complete = obj.incomplete === undefined || obj.incomplete === null || obj.incomplete === false;
   const safe = (value: unknown) => value === undefined || value === false;
 
+  const effectiveModel = typeof obj.effective_model === "string" ? obj.effective_model : undefined;
+  const effectiveModelValid = requireEffectiveModel
+    ? effectiveModel === expectedModel
+    : obj.effective_model === undefined || effectiveModel === expectedModel;
+
+  const usageObj = obj.usage && typeof obj.usage === "object" && !Array.isArray(obj.usage)
+    ? (obj.usage as Record<string, unknown>)
+    : undefined;
+  const sessionUsage = usageObj?.session && typeof usageObj.session === "object" && !Array.isArray(usageObj.session)
+    ? (usageObj.session as Record<string, unknown>)
+    : undefined;
+  const requests = Array.isArray(sessionUsage?.provider_requests) ? sessionUsage.provider_requests : undefined;
+  const servedModelsValid = !requests || requests.every(entry => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    const req = entry as Record<string, unknown>;
+    return (req.served_model === undefined || req.served_model === expectedModel) &&
+      (req.requested_model === undefined || req.requested_model === expectedModel) &&
+      (req.requested_provider === undefined || req.requested_provider === expectedProvider);
+  });
+
   const success =
     obj.schema_version === 1 && obj.exit_code === 0 && statusCompleted && complete &&
-    (obj.effective_model === undefined || obj.effective_model === expectedModel) &&
+    effectiveModelValid && servedModelsValid &&
     (safe(obj.sandbox_degraded) || outerSandboxVerified && obj.sandbox_degraded === true) && safe(obj.approval_bypass);
 
   const meta: ReceiptMeta = {
@@ -216,18 +261,88 @@ function receiptMetadata(
     sessionId,
     provider: obj.provider,
     model: obj.configured_model,
+    ...(effectiveModel === expectedModel ? { effectiveModel } : {}),
   };
 
   // safe numeric fields
   const safeInt = (v: unknown) =>
     typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
-  const usage = obj.usage?.session;
 
-  if (safeInt(usage?.input_tokens) !== undefined) meta.inputTokens = usage.input_tokens;
-  if (safeInt(usage?.output_tokens) !== undefined) meta.outputTokens = usage.output_tokens;
-  if (safeInt(usage?.estimated_usd_micros) !== undefined) meta.estimatedUsdMicros = usage.estimated_usd_micros;
+  if (safeInt(sessionUsage?.input_tokens) !== undefined) meta.inputTokens = sessionUsage!.input_tokens as number;
+  if (safeInt(sessionUsage?.output_tokens) !== undefined) meta.outputTokens = sessionUsage!.output_tokens as number;
+  if (safeInt(sessionUsage?.estimated_usd_micros) !== undefined) meta.estimatedUsdMicros = sessionUsage!.estimated_usd_micros as number;
 
   return meta;
+}
+
+const MAX_RETRY_AFTER_MS = 120_000;
+
+function parseRetryAfterMs(text: string): number | undefined {
+  const retryAfter = /retry[-_ ]after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|m)?/i.exec(text)
+    ?? /try again in\s*(\d+(?:\.\d+)?)\s*(ms|s|m)\b/i.exec(text);
+  if (!retryAfter) return undefined;
+  const amount = Number(retryAfter[1]);
+  if (!Number.isFinite(amount) || amount < 0) return undefined;
+  const unit = (retryAfter[2] ?? "s").toLowerCase();
+  const ms = unit === "ms" ? amount : unit === "m" ? amount * 60_000 : amount * 1000;
+  return Math.min(MAX_RETRY_AFTER_MS, Math.round(ms));
+}
+
+function classifyWorkerFailure(
+  exitCode: number | undefined,
+  parsed: Record<string, unknown> | undefined,
+  stderr: string,
+  expectedProvider: string,
+  expectedModel: string
+): { reason: "provider_unavailable" | "worker_failed"; errorCategory: TirionErrorCategory; retryAfterMs?: number } {
+  const exitClassification = typeof parsed?.exit_classification === "string" ? parsed.exit_classification : undefined;
+  const outcomeObj = parsed?.outcome && typeof parsed.outcome === "object" && !Array.isArray(parsed.outcome)
+    ? (parsed.outcome as Record<string, unknown>)
+    : undefined;
+  const outcomeReason = typeof outcomeObj?.reason === "string" ? outcomeObj.reason : "";
+  const errorField = typeof parsed?.error === "string"
+    ? parsed.error
+    : parsed?.error && typeof parsed.error === "object"
+      ? JSON.stringify(parsed.error)
+      : "";
+  const stderrErrorLines = stderr.split(/\r?\n/).filter(line => /^error:\s*/i.test(line.trim())).join(" ");
+  const signalText = `${outcomeReason} ${errorField} ${stderrErrorLines}`.slice(0, 1024);
+  const retryAfterMs = parseRetryAfterMs(signalText);
+  const withRetry = (category: TirionErrorCategory, unavailable: boolean) => ({
+    reason: unavailable ? "provider_unavailable" as const : "worker_failed" as const,
+    errorCategory: category,
+    ...(unavailable && retryAfterMs !== undefined ? { retryAfterMs } : {}),
+  });
+
+  if (parsed && (
+    (typeof parsed.provider === "string" && parsed.provider !== expectedProvider) ||
+    (typeof parsed.configured_model === "string" && parsed.configured_model !== expectedModel) ||
+    (typeof parsed.effective_model === "string" && parsed.effective_model !== expectedModel)
+  )) {
+    return withRetry("provider_mismatch", false);
+  }
+  if (exitCode === 75) return withRetry("provider_unavailable", true);
+  if (exitClassification === "rate_limit" || exitClassification === "rate_limited") {
+    return withRetry("rate_limited", true);
+  }
+  if (exitClassification === "provider_unavailable") {
+    return withRetry("provider_unavailable", true);
+  }
+  if (/\b(?:400|401|403|404)\b|invalid_request|authentication|unauthorized|forbidden|api key/i.test(signalText)) {
+    return withRetry("provider_error", false);
+  }
+  if (/tokens per day|requests per day|\btpd\b|\brpd\b|quota_exhausted|insufficient_quota|quota exceeded/i.test(signalText)) {
+    return withRetry("quota_exhausted", true);
+  }
+  if (/\b429\b|rate[-_ ]limit|too many requests|tokens per minute|requests per minute/i.test(signalText)) {
+    return withRetry("rate_limited", true);
+  }
+  if (/\b(?:502|503|504|529)\b|service unavailable|temporarily unavailable|overloaded|connection lost|connection reset|unreachable/i.test(signalText)) {
+    return withRetry("provider_unavailable", true);
+  }
+  if (exitClassification === "incomplete") return withRetry("incomplete", false);
+  if (!parsed) return withRetry("malformed_receipt", false);
+  return withRetry("worker_failed", false);
 }
 
 const gitEnv = { PATH: "/usr/bin:/bin", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
@@ -433,13 +548,13 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
       command: options.executable,
       args: [
         "--cd", root, "--mode", proposal ? "ask" : "build", "--access", "workspace",
-        "--shell-sandbox", "external", "--prompt", "-", "--format", "result-json",
+        "--shell-sandbox", provider === "ollama" ? "required" : "external", "--prompt", "-", "--format", "result-json",
         "--timeout", String(timeout), "--prompt-permission-mode", "fail-on-ask",
         "--in-process", "--ephemeral", ...(proposal ? ["--deny-tool", "*"] : ["--allow-tool", "apply_patch"]),
         "--no-subagents", "--no-memory-auto-save", "--max-model-requests", proposal ? "1" : "6",
         "--instructions-file", instructionsFile,
         "--build-provider-profile", provider, "--build-base-model", model,
-        ...(provider === "groq" ? ["--reasoning-effort", model === "qwen/qwen3.8-27b" ? "off" : "low", "--max-output-tokens", model === "openai/gpt-oss-120b" ? "2300" : "1800"] : []),
+        ...(provider === "groq" ? ["--reasoning-effort", "low", "--max-output-tokens", model === "openai/gpt-oss-120b" ? "2300" : (assertion || sourceLine) ? "512" : "1800"] : []),
       ],
       cwd: root,
       env,
@@ -456,14 +571,15 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
     base.exitCode = result.exitCode;
     const confinement = sandbox.describeConfinement();
     const outerSandboxVerified = confinement.shell.writeConfinement === "enforced" && confinement.network?.enforcement === "enforced";
-    const metadata = receiptMetadata(result.stdout, provider, model, proposal && outerSandboxVerified);
+    const parsed = parseReceiptJson(result.stdout);
+    const metadata = receiptMetadata(parsed, provider, model, proposal && outerSandboxVerified, options.requireEffectiveModel === true);
     if (outerSandboxVerified) base.sandbox = "omega-confined";
     if (metadata) {
       const { success, ...safeMetadata } = metadata;
       Object.assign(base, safeMetadata);
       if (success && outerSandboxVerified && finished.status === "succeeded" && result.exitCode === 0) {
         if (proposal) {
-          const answer: unknown = JSON.parse(result.stdout).final_text;
+          const answer: unknown = parsed?.final_text;
           const applied = options.testAppend
             ? appendGeneratedTest(root, options.testAppend, answer)
             : options.calendarTest ? appendCalendarTest(root, options.calendarTest, answer)
@@ -481,9 +597,7 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
     if (finished.status === "timed_out" || result.exitCode === 143) {
       return { ...base, status: "timed_out", reason: "timed_out" };
     }
-    const exitClassification = metadata && JSON.parse(result.stdout).exit_classification;
-    const unavailable = result.exitCode === 75 || ["rate_limit", "rate_limited", "provider_unavailable"].includes(exitClassification);
-    return { ...base, reason: unavailable ? "provider_unavailable" : "worker_failed" };
+    return { ...base, ...classifyWorkerFailure(result.exitCode, parsed, result.stderr ?? "", provider, model) };
   } catch {
     return { status: options.signal?.aborted ? "cancelled" : "failed", durationMs: elapsed(), reason: "worker_error" };
   } finally {
