@@ -18,7 +18,7 @@ The tracked receipts are field-allowlisted extracts. Raw runs and provider sessi
 
 ## Credits and implementation record
 
-Vinayak Sonthalia is the repository owner. The project uses Sonar's Tirion and SonarQube Cloud, Future AGI's Omega packages, and the authorized `ms` and `date-and-time` targets. Codex Sol agents collaborated on setup, review, validation, and implementation. Tirion was used for substantive development attempts and supervised runtime patch proposals. When routes timed out or rate-limited, Sol also implemented changes directly, including the recovery harness hardening. [Sanitized development receipts](../runs/evidence/tirion-development.json), [Omega cookbook](https://github.com/future-agi/omega/tree/main/examples/cookbook)
+Vinayak Sonthalia is the repository owner. The project uses Sonar's Tirion and SonarQube Cloud, Future AGI's Omega packages, and the authorized `ms` and `date-and-time` targets. Codex Sol agents collaborated on setup, review, validation, and implementation. Tirion was used for substantive development attempts and supervised runtime patch proposals. When routes timed out or rate-limited, Sol also implemented changes directly, including the recovery harness hardening. Google Antigravity and Gemini helped with later development and troubleshooting. Claude Code helped with the handling of model rate limits and outages, its tests, and the README. [Sanitized development receipts](../runs/evidence/tirion-development.json), [Omega cookbook](https://github.com/future-agi/omega/tree/main/examples/cookbook)
 
 ## Sponsor feedback draft
 
@@ -29,7 +29,7 @@ Omega's workflow and journal APIs let us demonstrate a fresh-process resume agai
 ## Submission items to confirm
 
 - Authorize making the GitHub submission repo public.
-- Attach the SonarQube Cloud project link with a passing gate on the exact submitted main revision.
+- Attach the [SonarQube Cloud project link](https://sonarcloud.io/project/overview?id=vinayaksonthalia_proofshift) with a passing gate on the exact submitted main revision.
 - Attach timestamped, sanitized evidence of at least six hours of unattended productive execution during the event.
 - Record and attach the video using the [demo script](DEMO.md), then complete the sponsor feedback form.
 
