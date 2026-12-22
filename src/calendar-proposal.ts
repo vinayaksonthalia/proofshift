@@ -52,7 +52,24 @@ function dateFnsInstant(value: unknown, support: NonNullable<CalendarSpec['dateF
   if (support.tzDate) return { time, expression: `new TZDate(${time}, ${JSON.stringify(zone)})` };
 }
 
-function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec) {
+export type CalendarPolicyReason =
+  | 'answer_not_string_or_oversized'
+  | 'invalid_json'
+  | 'invalid_shape'
+  | 'disallowed_api'
+  | 'disallowed_result'
+  | 'invalid_args_literal'
+  | 'expected_type_mismatch'
+  | 'held_out_overlap'
+  | 'invalid_datefns_args'
+  | 'invalid_legacy_args';
+
+export type CalendarProposalResult =
+  | { proposal: { statements: string[]; async: boolean }; reason?: undefined }
+  | { proposal: undefined; reason: CalendarPolicyReason };
+
+function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec):
+  { rendered: string[]; reason?: undefined } | { rendered: undefined; reason: CalendarPolicyReason } {
   const support = spec.dateFns!;
   const signatures: Partial<Record<CalendarApi, string[]>> = {
     parse: ['text', 'text', 'date'], parseISO: ['text'], parseJSON: ['text'],
@@ -66,49 +83,61 @@ function dateFnsArgs(api: CalendarApi, args: unknown[], spec: CalendarSpec) {
     formatRelative: ['date', 'date'], differenceInMonths: ['date', 'date'],
   };
   const signature = signatures[api];
-  if (!signature || args.length < signature.length || args.length > signature.length + 1) return;
+  if (!signature || args.length < signature.length || args.length > signature.length + 1) {
+    return { rendered: undefined, reason: 'invalid_datefns_args' };
+  }
   const rendered = [];
   const heldOutMarkers = [];
   for (const [index, kind] of signature.entries()) {
     const arg = args[index];
     if (kind === 'date') {
       const date = dateFnsInstant(arg, support);
-      if (!date) return;
+      if (!date) return { rendered: undefined, reason: 'invalid_datefns_args' };
       rendered.push(date.expression);
       heldOutMarkers.push(String(date.time));
     } else if (kind === 'interval') {
       if (!arg || typeof arg !== 'object' || Array.isArray(arg) || Object.keys(arg).length !== 2 ||
-          !Object.hasOwn(arg, 'start') || !Object.hasOwn(arg, 'end')) return;
+          !Object.hasOwn(arg, 'start') || !Object.hasOwn(arg, 'end')) {
+        return { rendered: undefined, reason: 'invalid_datefns_args' };
+      }
       const { start, end } = arg as Record<string, unknown>;
       const first = dateFnsInstant(start, support), last = dateFnsInstant(end, support);
-      if (!first || !last) return;
+      if (!first || !last) return { rendered: undefined, reason: 'invalid_datefns_args' };
       rendered.push(`{ start: ${first.expression}, end: ${last.expression} }`);
       heldOutMarkers.push(String(first.time), String(last.time));
     } else if (kind === 'components') {
       if (!arg || typeof arg !== 'object' || Array.isArray(arg) ||
           !Object.keys(arg).length || !Object.entries(arg).every(([key, value]) =>
             ['year','month','date','hours','minutes','seconds','milliseconds'].includes(key) &&
-            typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= 10_000)) return;
+            typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= 10_000)) {
+        return { rendered: undefined, reason: 'invalid_datefns_args' };
+      }
       rendered.push(JSON.stringify(arg));
     } else if (kind === 'text' && typeof arg === 'string' && arg) {
       rendered.push(JSON.stringify(arg));
       if (index === 0) heldOutMarkers.push(arg);
     } else if (kind === 'days' && typeof arg === 'number' && Number.isInteger(arg) && Math.abs(arg) <= 3660) {
       rendered.push(String(arg));
-    } else return;
+    } else return { rendered: undefined, reason: 'invalid_datefns_args' };
   }
-  if (spec.heldOut.some(line => heldOutMarkers.every(marker => line.includes(marker)))) return;
+  if (spec.heldOut.some(line => heldOutMarkers.every(marker => line.includes(marker)))) {
+    return { rendered: undefined, reason: 'held_out_overlap' };
+  }
   if (args.length > signature.length) {
     const options = args.at(-1);
-    if (typeof options !== 'object' || options === null) return;
+    if (typeof options !== 'object' || options === null) {
+      return { rendered: undefined, reason: 'invalid_datefns_args' };
+    }
     const { inZone, ...other } = options as Record<string, unknown>;
     if (inZone === undefined) rendered.push(JSON.stringify(other));
     else {
-      if (!support.tz || typeof inZone !== 'string' || !/^[a-zA-Z0-9_+:/-]{1,80}$/.test(inZone)) return;
+      if (!support.tz || typeof inZone !== 'string' || !/^[a-zA-Z0-9_+:/-]{1,80}$/.test(inZone)) {
+        return { rendered: undefined, reason: 'invalid_datefns_args' };
+      }
       rendered.push(`{ ...${JSON.stringify(other)}, in: tz(${JSON.stringify(inZone)}) }`);
     }
   }
-  return rendered;
+  return { rendered };
 }
 
 function expectCalendar(call: string, result: string, expected: unknown) {
@@ -123,41 +152,58 @@ function expectCalendar(call: string, result: string, expected: unknown) {
   return `expect(${actual}).toBe(${JSON.stringify(expected)});`;
 }
 
-export function calendarProposal(answer: unknown, spec: CalendarSpec): { statements: string[]; async: boolean } | undefined {
-  if (typeof answer !== 'string' || Buffer.byteLength(answer) > 4096) return;
+export function evaluateCalendarProposal(answer: unknown, spec: CalendarSpec): CalendarProposalResult {
+  if (typeof answer !== 'string' || Buffer.byteLength(answer) > 4096) {
+    return { proposal: undefined, reason: 'answer_not_string_or_oversized' };
+  }
   const text = answer.trim();
   const json = /^```(?:json)?\r?\n([\s\S]+)\r?\n```$/.exec(text)?.[1] ?? text;
   let proposal: unknown;
   try {
     proposal = JSON.parse(json);
   } catch {
-    return;
+    return { proposal: undefined, reason: 'invalid_json' };
   }
-  if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal) || Object.keys(proposal).length !== 4) return;
+  if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal) || Object.keys(proposal).length !== 4) {
+    return { proposal: undefined, reason: 'invalid_shape' };
+  }
   const { api, args, result, expected } = proposal as Record<string, unknown>;
-  if (typeof api !== 'string' || !spec.apis.includes(api as CalendarApi) ||
-      !Object.hasOwn(results, api) || typeof result !== 'string' ||
-      !(results[api as CalendarApi] as readonly string[]).includes(result) ||
-      !Array.isArray(args) || !args.every(value => literal(value))) return;
+  if (typeof api !== 'string' || !spec.apis.includes(api as CalendarApi) || !Object.hasOwn(results, api)) {
+    return { proposal: undefined, reason: 'disallowed_api' };
+  }
+  if (typeof result !== 'string' || !(results[api as CalendarApi] as readonly string[]).includes(result)) {
+    return { proposal: undefined, reason: 'disallowed_result' };
+  }
+  if (!Array.isArray(args) || !args.every(value => literal(value))) {
+    return { proposal: undefined, reason: 'invalid_args_literal' };
+  }
   const expectedType = result === 'epoch' || result === 'day' ||
     ['years','months','days','hours','minutes','seconds'].includes(result) ||
     ['differenceInMonths','differenceInBusinessDays','getOverlappingDaysInIntervals'].includes(api) ? 'number' :
     result === 'invalid-date' || api === 'isValid' ? 'boolean' : 'string';
-  if (typeof expected !== expectedType || !literal(expected) || (result === 'invalid-date' && expected !== true)) return;
+  if (typeof expected !== expectedType || !literal(expected) || (result === 'invalid-date' && expected !== true)) {
+    return { proposal: undefined, reason: 'expected_type_mismatch' };
+  }
 
   if (spec.dateFns) {
     const rendered = dateFnsArgs(api as CalendarApi, args, spec);
-    if (!rendered) return;
-    return { statements: [expectCalendar(`${api}(${rendered.join(', ')})`, result, expected)], async: false };
+    if (!rendered.rendered) return { proposal: undefined, reason: rendered.reason };
+    return { proposal: { statements: [expectCalendar(`${api}(${rendered.rendered.join(', ')})`, result, expected)], async: false } };
   }
 
   const [input, pattern, options] = args;
   if (typeof input !== 'string' || !input || (api === 'parseISO'
     ? args.length !== 1
-    : args.length < 2 || args.length > 3 || typeof pattern !== 'string' || !pattern)) return;
-  if (options !== undefined && (!options || typeof options !== 'object')) return;
+    : args.length < 2 || args.length > 3 || typeof pattern !== 'string' || !pattern)) {
+    return { proposal: undefined, reason: 'invalid_legacy_args' };
+  }
+  if (options !== undefined && (!options || typeof options !== 'object')) {
+    return { proposal: undefined, reason: 'invalid_legacy_args' };
+  }
   // Held-out code is trusted and only used to exclude its chosen input.
-  if (spec.heldOut.some(line => line.includes(JSON.stringify(input)) || line.includes("'" + input + "'"))) return;
+  if (spec.heldOut.some(line => line.includes(JSON.stringify(input)) || line.includes("'" + input + "'"))) {
+    return { proposal: undefined, reason: 'held_out_overlap' };
+  }
 
   const rendered = args.map(value => JSON.stringify(value));
   const statements: string[] = [];
@@ -166,26 +212,36 @@ export function calendarProposal(answer: unknown, spec: CalendarSpec): { stateme
     if (calendarDate && Number.isFinite(Date.parse(input))) {
       const [, year, month, day] = calendarDate;
       const constructor = `new Date(${Number(year)}, ${Number(month) - 1}, ${Number(day)})`;
-      if (spec.heldOut.some(line => line.includes(constructor))) return;
+      if (spec.heldOut.some(line => line.includes(constructor))) {
+        return { proposal: undefined, reason: 'held_out_overlap' };
+      }
       rendered[0] = constructor;
     } else {
-      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(input) || !Number.isFinite(Date.parse(input))) return;
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(input) || !Number.isFinite(Date.parse(input))) {
+        return { proposal: undefined, reason: 'invalid_legacy_args' };
+      }
       rendered[0] = `new Date(${rendered[0]})`;
     }
     if (typeof options?.locale === 'string') {
       const { locale, ...other } = options;
-      if (!spec.localeLookup || locale !== 'en') return;
+      if (!spec.localeLookup || locale !== 'en') return { proposal: undefined, reason: 'invalid_legacy_args' };
       statements.push("const locale = (await importLocales()).find(item => item.getLocale() === 'en');");
       rendered[2] = '{ ...' + JSON.stringify(other) + ', locale }';
     }
   }
   if (api === 'preparse' && options !== undefined) {
     const { replaceFrom, replaceWith, ...other } = options;
-    if (typeof replaceFrom !== 'string' || !replaceFrom || typeof replaceWith !== 'string' || Object.keys(other).length) return;
+    if (typeof replaceFrom !== 'string' || !replaceFrom || typeof replaceWith !== 'string' || Object.keys(other).length) {
+      return { proposal: undefined, reason: 'invalid_legacy_args' };
+    }
     rendered[2] = `{ numeral: { encode: text => text, decode: text => text.replaceAll(${JSON.stringify(replaceFrom)}, ${JSON.stringify(replaceWith)}) } }`;
   }
 
   const call = `${api}(${rendered.join(', ')})`;
   statements.push(expectCalendar(call, result, expected));
-  return { statements, async: statements.length > 1 };
+  return { proposal: { statements, async: statements.length > 1 } };
+}
+
+export function calendarProposal(answer: unknown, spec: CalendarSpec): { statements: string[]; async: boolean } | undefined {
+  return evaluateCalendarProposal(answer, spec).proposal;
 }

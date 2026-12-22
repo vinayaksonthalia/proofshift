@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { calendarProposal } from '../src/calendar-proposal.ts';
+import { calendarProposal, evaluateCalendarProposal } from '../src/calendar-proposal.ts';
 import { buildDateChallengerPrompt, dateChallengerContext } from '../src/workflow-date.ts';
 
 test('calendar worker handoff excludes curated and held-out assertions', () => {
@@ -143,4 +143,27 @@ test('date-fns prompt uses helper JSDoc contract, trims long sources, and scopes
   assert.ok(!prompt.includes('eachMonthOfInterval'));
   assert.ok(!prompt.includes('intervalToDuration'));
   assert.ok(!prompt.includes('parseISO/parseJSON'));
+});
+
+test('evaluateCalendarProposal returns all sanitized rejection reason codes while preserving calendarProposal compatibility', () => {
+  const dateFns = { utcDate: false, tzDate: false, tz: false };
+  const dateSpec = { apis: ['parseISO'] as const, dateFns, heldOut: ['expect(parseISO("2023-02-01T12:00:00+02:35").getTime()).toBe(1);'] };
+  const legacySpec = { apis: ['parse', 'format'] as const, heldOut: [] };
+
+  const ok = evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00+02:35'], result: 'epoch', expected: 1709177100000 }), dateSpec);
+  assert.equal(ok.reason, undefined);
+  assert.deepEqual(ok.proposal, calendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00+02:35'], result: 'epoch', expected: 1709177100000 }), dateSpec));
+
+  assert.equal(evaluateCalendarProposal(42, dateSpec).reason, 'answer_not_string_or_oversized');
+  assert.equal(evaluateCalendarProposal('x'.repeat(4097), dateSpec).reason, 'answer_not_string_or_oversized');
+  assert.equal(evaluateCalendarProposal('{not-json', dateSpec).reason, 'invalid_json');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO' }), dateSpec).reason, 'invalid_shape');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'format', args: ['x'], result: 'value', expected: 'y' }), dateSpec).reason, 'disallowed_api');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['x'], result: 'value', expected: 'y' }), dateSpec).reason, 'disallowed_result');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: [['nested']], result: 'epoch', expected: 1 }), dateSpec).reason, 'invalid_args_literal');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00Z'], result: 'epoch', expected: '1' }), dateSpec).reason, 'expected_type_mismatch');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00Z'], result: 'invalid-date', expected: false }), dateSpec).reason, 'expected_type_mismatch');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2023-02-01T12:00:00+02:35'], result: 'epoch', expected: 1 }), dateSpec).reason, 'held_out_overlap');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'parseISO', args: ['2024-02-29T06:00:00Z', {}, {}], result: 'epoch', expected: 1 }), dateSpec).reason, 'invalid_datefns_args');
+  assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'format', args: ['not-a-date', 'YYYY'], result: 'value', expected: '2024' }), legacySpec).reason, 'invalid_legacy_args');
 });
