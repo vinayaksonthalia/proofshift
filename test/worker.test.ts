@@ -42,6 +42,7 @@ if (Object.entries(expected).some(([option, value]) => args[args.indexOf(option)
     readFileSync(0, 'utf8') !== ${JSON.stringify(prompt)} ||
     cwd() !== ${JSON.stringify(workspacePath)} ||
     env.TIRION_HOME !== ${JSON.stringify(tirionHome)} ||
+    env.TMPDIR !== ${JSON.stringify(tirionHome)} ||
     env.TIRION_OFFLINE !== "1" ||
     env.FALSEGREEN_TEST_CREDENTIAL !== undefined) process.exit(76);
 console.error(${JSON.stringify(sentinel)});

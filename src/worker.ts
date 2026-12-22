@@ -233,6 +233,8 @@ function validate(options: TirionOptions): ValidationResult {
   const env: Record<string, string> = {
     HOME: home,
     TIRION_HOME: home,
+    // The sandbox makes only the workspace and this home writable.
+    TMPDIR: home,
   };
   if (!requiresKey) env.TIRION_OFFLINE = "1";
   if (requiresKey) {
