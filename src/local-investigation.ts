@@ -141,9 +141,12 @@ export async function runLocalInvestigation({
               configureTirionHome(fallbackHome, selectedRoute);
             }
             const tirionHome = fallbackHome ?? agents.tirionHome;
+            const previousPolicyReason = previousAttempt?.worker?.reason === 'assertion_policy_rejected'
+              ? previousAttempt.worker.policyReason
+              : undefined;
             patch = await withScratch(repositoryPath, target.revision, async workspacePath => {
               const result = await runDateChallenger({ target, heldOut, challengerTestName, testFunction }, workspacePath, {
-                tirionHome, executable: agents.executable, route: selectedRoute, signal, finding: localFinding,
+                tirionHome, executable: agents.executable, route: selectedRoute, signal, finding: localFinding, previousPolicyReason,
               });
               attempt.worker = result.worker;
               const routeVerified = !switchedRoute || (

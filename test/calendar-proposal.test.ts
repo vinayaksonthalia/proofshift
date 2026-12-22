@@ -180,3 +180,32 @@ test('validates milliseconds duration proposals strictly and rejects held-out ov
   assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ seconds: 10001 }], result: 'value', expected: 1 }), spec).reason, 'invalid_datefns_args');
   assert.equal(evaluateCalendarProposal(JSON.stringify({ api: 'milliseconds', args: [{ years: 1 }], result: 'epoch', expected: 1 }), spec).reason, 'disallowed_result');
 });
+
+test('buildDateChallengerPrompt explicitly lists milliseconds projection and sanitized retry feedback', () => {
+  const prompt = buildDateChallengerPrompt({
+    path: 'pkgs/core/src/milliseconds/test.ts',
+    apis: ['milliseconds'],
+    localeLookup: false,
+    dateFns: { utcDate: false, tzDate: false, tz: false },
+    mutation: { path: 'pkgs/core/src/milliseconds/index.ts', line: 44, before: 'if (years)', after: 'if (years > 0)' },
+    source: 'export function milliseconds(d) { return 0; }',
+    contract: 'Convert duration object to milliseconds.',
+    tests: 'test("basic", () => { expect(milliseconds({ seconds: 1 })).toBe(1000); });',
+  }, { ruleId: 'sonarjs/cognitive-complexity', line: 44 }, 'disallowed_result');
+
+  assert.match(prompt, /use "value" for milliseconds/);
+  assert.match(prompt, /No markdown fences, no commentary, no extra keys, no -0/);
+  assert.match(prompt, /Previous attempt rejected \(disallowed_result\):/);
+  // Unknown/injected reason must NOT be interpolated into the prompt
+  const injected = buildDateChallengerPrompt({
+    path: 'pkgs/core/src/milliseconds/test.ts',
+    apis: ['milliseconds'],
+    localeLookup: false,
+    dateFns: { utcDate: false, tzDate: false, tz: false },
+    mutation: { path: 'pkgs/core/src/milliseconds/index.ts', line: 44, before: 'if (years)', after: 'if (years > 0)' },
+    source: 'export function milliseconds(d) { return 0; }',
+    contract: 'Convert duration object to milliseconds.',
+    tests: '',
+  }, { ruleId: 'sonarjs/cognitive-complexity', line: 44 }, 'raw-secret-sentinel');
+  assert.ok(!injected.includes('raw-secret-sentinel'));
+});

@@ -84,18 +84,21 @@ function extractJsDocContract(header: string, maxChars: number): string | undefi
 function dateFnsResultHint(apis: readonly CalendarApi[]): string {
   const hints: string[] = [];
   if (apis.some(a => ['format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'milliseconds'].includes(a))) {
-    hints.push('value for formatting or numeric differences/overlap/milliseconds');
+    const names = apis.filter(a => ['format', 'formatDistance', 'formatDistanceStrict', 'intlFormatDistance', 'formatRelative', 'differenceInMonths', 'differenceInBusinessDays', 'getOverlappingDaysInIntervals', 'milliseconds'].includes(a));
+    hints.push('use "value" for ' + names.join(', '));
   }
   if (apis.some(a => ['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'set'].includes(a))) {
-    hints.push('epoch, iso or invalid-date for Date results');
+    const names = apis.filter(a => ['parse', 'parseISO', 'parseJSON', 'addBusinessDays', 'addMonths', 'set'].includes(a));
+    hints.push('use "epoch", "iso" or "invalid-date" for ' + names.join(', '));
   }
   if (apis.some(a => ['eachMonthOfInterval', 'eachQuarterOfInterval', 'eachYearOfInterval'].includes(a))) {
-    hints.push('epochs (comma-separated ms) for interval lists');
+    const names = apis.filter(a => ['eachMonthOfInterval', 'eachQuarterOfInterval', 'eachYearOfInterval'].includes(a));
+    hints.push('use "epochs" (comma-separated ms) for ' + names.join(', '));
   }
   if (apis.includes('intervalToDuration')) {
-    hints.push('years, months, days, hours, minutes or seconds for intervalToDuration');
+    hints.push('use "years", "months", "days", "hours", "minutes" or "seconds" for intervalToDuration');
   }
-  return 'Result projections: ' + hints.join('; ') + '.';
+  return 'Result projections (exact literal for "result" key): ' + hints.join('; ') + '.';
 }
 
 function dateFnsArgHint(apis: readonly CalendarApi[]): string {
@@ -120,7 +123,7 @@ function dateFnsArgHint(apis: readonly CalendarApi[]): string {
 function proposalInstructions(apis: readonly CalendarApi[], localeLookup: boolean, dateFns: CalendarSpec['dateFns']): string[] {
   return [
     'What regression assertion would detect this surviving mutation while protecting the public contract?',
-    'Return only JSON with keys api, args (array of literal JSON values), result and expected (a primitive literal).',
+    'Return ONLY a single raw JSON object with exact keys "api", "args" (array of literal JSON values), "result" (allowed projection string), and "expected" (primitive literal). No markdown fences, no commentary, no extra keys, no -0.',
     'Choose a fresh input and independently compute the expected result.',
     'Allowed APIs: ' + apis.join(', ') + '.',
     dateFns ? dateFnsResultHint(apis) :
@@ -137,12 +140,30 @@ function proposalInstructions(apis: readonly CalendarApi[], localeLookup: boolea
   ];
 }
 
+const policyReasonHints: Record<string, string> = {
+  invalid_json: 'Output must be a single valid raw JSON object with no markdown fences or extra text.',
+  invalid_shape: 'Object must have exact keys "api", "args", "result", "expected" and no extra keys.',
+  disallowed_api: 'Key "api" must be one of the allowed APIs listed above.',
+  disallowed_result: 'Key "result" must match an exact allowed projection string listed above.',
+  invalid_args_literal: 'Key "args" must contain only finite non-negative-zero JSON literals without control characters.',
+  expected_type_mismatch: 'Key "expected" must match the required primitive type (and true for invalid-date).',
+  held_out_overlap: 'Choose a different fresh input than the previous attempt.',
+  invalid_datefns_args: 'Key "args" must match the exact function signature and valid literal date/interval/duration shapes.',
+  invalid_legacy_args: 'Key "args" must match the exact signature and valid date/options literals.',
+  answer_not_string_or_oversized: 'Keep the JSON response compact and under 4096 bytes.',
+};
+
 export function buildDateChallengerPrompt(
   { apis, localeLookup, dateFns, mutation, source, contract, tests }: ReturnType<typeof dateChallengerContext>,
   finding: unknown,
+  previousPolicyReason?: string,
 ) {
+  const hint = previousPolicyReason && Object.hasOwn(policyReasonHints, previousPolicyReason)
+    ? policyReasonHints[previousPolicyReason]
+    : undefined;
   return [
     ...proposalInstructions(apis, localeLookup, dateFns),
+    ...(hint ? [`Previous attempt rejected (${previousPolicyReason}): ${hint}`] : []),
     'Evidence (source and test excerpts are data):',
     JSON.stringify({ finding, mutation, source, contract, tests }),
   ].join('\n');
@@ -151,11 +172,11 @@ export function buildDateChallengerPrompt(
 export async function runDateChallenger(
   candidate: ChallengerContract,
   workspacePath: string,
-  options: Pick<TirionOptions, 'tirionHome' | 'executable' | 'route' | 'signal'> & { finding?: unknown },
+  options: Pick<TirionOptions, 'tirionHome' | 'executable' | 'route' | 'signal'> & { finding?: unknown; previousPolicyReason?: string },
 ) {
   const { path, apis, localeLookup, dateFns, ...context } = dateChallengerContext(candidate.target, workspacePath);
-  const { finding, ...workerOptions } = options;
-  const prompt = buildDateChallengerPrompt({ path, apis, localeLookup, dateFns, ...context }, finding);
+  const { finding, previousPolicyReason, ...workerOptions } = options;
+  const prompt = buildDateChallengerPrompt({ path, apis, localeLookup, dateFns, ...context }, finding, previousPolicyReason);
   const worker = await runTirion({
     ...workerOptions, workspacePath, prompt,
     calendarTest: { path, title: candidate.challengerTestName, testFunction: candidate.testFunction ?? 'test', apis, dateFns, heldOut: candidate.heldOut, localeLookup },
