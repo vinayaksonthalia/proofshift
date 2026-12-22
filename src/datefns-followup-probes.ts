@@ -250,6 +250,36 @@ export function coreExtraContractAssertions(helper: string): string[] {
       ['America/New_York', '2024-11-03T02:30:00-05:00', '2024-11-02T02:30:00-04:00', 1],
       ['Europe/Berlin', '2025-03-30T03:15:00+02:00', '2025-03-29T03:15:00+01:00', 1],
       ['Australia/Lord_Howe', '2024-10-06T03:15:00+11:00', '2024-10-05T03:15:00+10:30', 1],
+      // Year / month / day / hour / minute / second / ms UTC-straddling & tie pairs for compareLocalAsc
+      ['Asia/Tokyo', '2025-01-01T02:00:00+09:00', '2024-12-31T23:00:00+09:00', 0],
+      ['America/New_York', '2024-12-31T22:00:00-05:00', '2025-01-01T01:00:00-05:00', 0],
+      ['Asia/Tokyo', '2024-02-01T01:30:00+09:00', '2024-01-31T22:30:00+09:00', 0],
+      ['America/New_York', '2024-03-31T23:15:00-04:00', '2024-04-01T01:15:00-04:00', 0],
+      ['Asia/Tokyo', '2024-06-16T01:00:00+09:00', '2024-06-15T01:00:00+09:00', 1],
+      ['America/New_York', '2024-06-15T22:00:00-04:00', '2024-06-14T22:00:00-04:00', 1],
+      ['Asia/Kolkata', '2024-07-10T00:15:00+05:30', '2024-07-09T00:15:00+05:30', 1],
+      ['America/New_York', '2024-07-10T00:20:00-04:00', '2024-07-11T00:10:00-04:00', 0],
+      ['Asia/Tokyo', '2024-08-12T00:10:00+09:00', '2024-08-13T00:20:00+09:00', 0],
+      ['Asia/Kolkata', '2024-09-05T10:20:30.000+05:30', '2024-09-05T10:45:30.000+05:30', 0],
+      ['Asia/Kolkata', '2024-09-06T10:45:30.000+05:30', '2024-09-06T10:20:30.000+05:30', 0],
+      ['Asia/Tokyo', '2024-10-07T02:00:10.000+09:00', '2024-10-07T02:00:40.000+09:00', 0],
+      ['Asia/Tokyo', '2024-10-08T02:00:40.000+09:00', '2024-10-08T02:00:10.000+09:00', 0],
+      ['Asia/Tokyo', '2024-10-09T02:00:10.100+09:00', '2024-10-09T02:00:10.900+09:00', 0],
+      ['America/New_York', '2024-10-10T22:00:10.900-04:00', '2024-10-10T22:00:10.100-04:00', 0],
+      // Negative / zero sub-day and 1-day-minus-1ms boundaries for diff < 0 and diff > 0
+      ['UTC', '2024-04-10T10:00:00.000Z', '2024-04-11T10:00:00.001Z', -1],
+      ['UTC', '2024-04-12T10:00:00.001Z', '2024-04-11T10:00:00.000Z', 1],
+      ['UTC', '2024-04-13T10:00:00.000Z', '2024-04-14T09:59:59.999Z', 0],
+      ['UTC', '2024-04-15T09:59:59.999Z', '2024-04-14T10:00:00.000Z', 0],
+      ['UTC', '2024-04-16T08:00:00.500Z', '2024-04-17T08:00:00.500Z', -1],
+      ['UTC', '2024-04-18T12:00:00.000Z', '2024-04-18T12:00:00.001Z', 0],
+      ['UTC', '2024-04-19T12:00:00.001Z', '2024-04-19T12:00:00.000Z', 0],
+      ['UTC', '2024-04-20T12:00:10.000Z', '2024-04-20T12:00:25.000Z', 0],
+      ['UTC', '2024-04-21T12:00:25.000Z', '2024-04-21T12:00:10.000Z', 0],
+      ['UTC', '2024-04-22T12:10:00.000Z', '2024-04-22T12:30:00.000Z', 0],
+      ['UTC', '2024-04-23T12:30:00.000Z', '2024-04-23T12:10:00.000Z', 0],
+      ['UTC', '2024-04-24T12:00:00.000Z', '2024-04-24T14:00:00.000Z', 0],
+      ['UTC', '2024-04-25T14:00:00.000Z', '2024-04-25T12:00:00.000Z', 0],
     ] as const) {
       add(`differenceInDays(${zoned(instant(later), zone)}, ${zoned(instant(earlier), zone)})`, expected);
     }
@@ -300,6 +330,12 @@ export function coreExtraContractAssertions(helper: string): string[] {
       [5, 0, 8, 3, undefined, true],
       [5, 0, 8, 5, undefined, false],
       [5, 0, 8, 5, { inclusive: true }, true],
+      [10, 14, 6, 10, undefined, false],
+      [10, 14, 6, 10, { inclusive: true }, true],
+      [15, 18, 10, 12, undefined, false],
+      [15, 18, 10, 12, { inclusive: true }, false],
+      [20, 23, 25, 29, undefined, false],
+      [20, 23, 25, 29, { inclusive: true }, false],
       [0, 2, 2, 2, undefined, false],
       [0, 2, 2, 2, { inclusive: true }, true],
       [0, 10, 3, 7, undefined, true],
@@ -341,13 +377,22 @@ export function coreExtraContractAssertions(helper: string): string[] {
       [2024, 11, 30, 2025],
       [2024, 11, 31, 2025],
       [2025, 0, 1, 2025],
+      [2025, 11, 29, 2026],
       [2026, 0, 1, 2026],
       [2026, 11, 31, 2026],
       [2027, 0, 1, 2026],
       [2027, 0, 3, 2026],
       [2027, 0, 4, 2027],
     ] as const) {
-      add(`getISOWeekYear(${plain(utc(y, m, d, 12))}, { in: tz('UTC') })`, expected);
+      add(`getISOWeekYear(${plain(utc(y, m, d, 0, 0, 0))}, { in: tz('UTC') })`, expected);
+    }
+    for (const [iso, zone, expected] of [
+      ['2025-01-01T02:00:00+09:00', 'Asia/Tokyo', 2025],
+      ['2024-12-31T22:00:00-05:00', 'America/New_York', 2025],
+      ['2027-01-01T02:00:00+09:00', 'Asia/Tokyo', 2026],
+      ['2026-12-31T22:00:00-05:00', 'America/New_York', 2026],
+    ] as const) {
+      add(`getISOWeekYear(${plain(instant(iso))}, { in: tz(${JSON.stringify(zone)}) })`, expected);
     }
   }
   if (helper === 'getWeekYear') {
@@ -355,12 +400,14 @@ export function coreExtraContractAssertions(helper: string): string[] {
       [2024, 11, 28, undefined, 2024],
       [2024, 11, 29, undefined, 2025],
       [2025, 0, 1, undefined, 2025],
+      [2025, 11, 28, undefined, 2026],
       [2026, 11, 26, undefined, 2026],
       [2026, 11, 27, undefined, 2027],
       [2024, 11, 29, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2024],
       [2024, 11, 30, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2025],
       [2027, 0, 3, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2026],
       [2027, 0, 4, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2027],
+      [2023, 0, 1, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2022],
       [2023, 11, 30, undefined, 2023],
       [2023, 11, 31, undefined, 2024],
       [2026, 0, 1, { weekStartsOn: 1, firstWeekContainsDate: 4 }, 2026],
@@ -368,7 +415,15 @@ export function coreExtraContractAssertions(helper: string): string[] {
       const optLiteral = opts
         ? `{ weekStartsOn: ${opts.weekStartsOn}, firstWeekContainsDate: ${opts.firstWeekContainsDate}, in: tz('UTC') }`
         : `{ in: tz('UTC') }`;
-      add(`getWeekYear(${plain(utc(y, m, d, 12))}, ${optLiteral})`, expected);
+      add(`getWeekYear(${plain(utc(y, m, d, 0, 0, 0))}, ${optLiteral})`, expected);
+    }
+    for (const [iso, zone, expected] of [
+      ['2025-01-01T02:00:00+09:00', 'Asia/Tokyo', 2025],
+      ['2024-12-31T22:00:00-05:00', 'America/New_York', 2025],
+      ['2023-01-01T02:00:00+09:00', 'Asia/Tokyo', 2023],
+      ['2022-12-31T22:00:00-05:00', 'America/New_York', 2022],
+    ] as const) {
+      add(`getWeekYear(${plain(instant(iso))}, { in: tz(${JSON.stringify(zone)}) })`, expected);
     }
   }
   return [...new Set(assertions)];
