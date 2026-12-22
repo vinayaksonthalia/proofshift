@@ -18,7 +18,7 @@ The tracked receipts are field-allowlisted extracts. Raw runs and provider sessi
 
 ## Credits and implementation record
 
-Vinayak Sonthalia is the repository owner. The project uses Sonar's Tirion and SonarQube Cloud, Future AGI's Omega packages, and the authorized `ms` and `date-and-time` targets. Codex Sol agents collaborated on setup, review, validation, and implementation. Tirion was used for substantive development attempts and supervised runtime patch proposals. When routes timed out or rate-limited, Sol also implemented changes directly, including the recovery harness hardening. Claude Code helped with the handling of model rate limits and outages, its tests, and the README. [Sanitized development receipts](../runs/evidence/tirion-development.json), [Omega cookbook](https://github.com/future-agi/omega/tree/main/examples/cookbook)
+Vinayak Sonthalia is the repository owner. The project uses Sonar's Tirion and SonarQube Cloud, Future AGI's Omega packages, and the authorized `ms` and `date-and-time` targets. Codex Sol agents collaborated on setup, review, validation, and implementation. Tirion was used for substantive development attempts and supervised runtime patch proposals. When routes timed out or rate-limited, Sol also implemented changes directly, including the recovery harness hardening. Google Antigravity and Gemini helped with later development and troubleshooting. Claude Code helped with the handling of model rate limits and outages, its tests, and the README. [Sanitized development receipts](../runs/evidence/tirion-development.json), [Omega cookbook](https://github.com/future-agi/omega/tree/main/examples/cookbook)
 
 ## Sponsor feedback draft
 

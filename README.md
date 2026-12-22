@@ -69,6 +69,7 @@ Run the same command again to resume. The [campaign and troubleshooting guide](d
 Other AI tools used:
 
 - **OpenAI Codex** helped with setup, implementation, review, and validation.
+- **Google Antigravity** and **Gemini** helped with later development and troubleshooting.
 - **Claude Code** helped with the handling of model rate limits and outages, its tests, and this README.
 
 FalseGreen also uses Future AGI's [Omega](https://github.com/future-agi/omega) packages for the investigator and verifier, and SonarQube Cloud for findings and quality gates.
