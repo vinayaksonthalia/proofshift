@@ -194,7 +194,27 @@ function linkNodeModules(cwd: string, repoPath: string) {
   if (!lstatSync(dest, { throwIfNoEntry: false })) symlinkSync(target, dest);
 }
 
-type JestAssertion = { title: string; fullName: string; status: string; failureDetails?: Array<{ matcherResult?: unknown }> };
+type JestAssertion = {
+  title: string;
+  fullName: string;
+  status: string;
+  failureDetails?: Array<{ matcherResult?: unknown }>;
+  failureMessages?: string[];
+};
+
+export function isFocusedJestMatcherFailure(assertion: JestAssertion, focusTestName: string): boolean {
+  if (assertion.title !== focusTestName && assertion.fullName !== focusTestName) return false;
+  if (Array.isArray(assertion.failureDetails) &&
+      assertion.failureDetails.some(d => d?.matcherResult && typeof d.matcherResult === 'object')) {
+    return true;
+  }
+  // Jest 22-25 omits failureDetails and reports expect() matcher failures via failureMessages.
+  return Array.isArray(assertion.failureMessages) &&
+    assertion.failureMessages.some(msg =>
+      typeof msg === 'string' &&
+      /^Error: expect\(received\)\.(?:toBe|toBeNull)\(/.test(msg.trim()),
+    );
+}
 
 async function runJestJson(cwd: string, testFile: string, tz: string, signal: AbortSignal, namePattern?: string) {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'fg-dayjs-'));
@@ -485,9 +505,7 @@ async function runDayjsSuiteZone(
   }
   const failed = r.assertions.filter(a => a.status === 'failed');
   if (r.exitCode === 1 && !r.success && failed.length === 1 && focusTestName &&
-      (failed[0].title === focusTestName || failed[0].fullName === focusTestName) &&
-      Array.isArray(failed[0].failureDetails) &&
-      failed[0].failureDetails.some(d => d?.matcherResult && typeof d.matcherResult === 'object')) {
+      isFocusedJestMatcherFailure(failed[0], focusTestName)) {
     base.status = 'assertion-failure';
     base.failedTestNames = [focusTestName];
   }
@@ -542,11 +560,13 @@ async function runDayjsMatrix(
       return;
     }
     const mutatedSrc = origSrc.slice(0, off) + after + origSrc.slice(off + before.length);
-    const runAll = async (focusTestName?: string) => {
+    const runAll = async (focusTestName?: string, expectedStatus: SuiteResult['status'] = 'passed') => {
       const results: DayjsZoneResult[] = [];
       for (const zone of zones) {
         if (signal.aborted) break;
-        results.push(await runDayjsSuiteZone(cwd, plugin.test, zone, signal, focusTestName));
+        const r = await runDayjsSuiteZone(cwd, plugin.test, zone, signal, focusTestName);
+        results.push(r);
+        if (r.status !== expectedStatus) break;
       }
       return results;
     };
@@ -601,7 +621,7 @@ async function runDayjsMatrix(
     let challenged: DayjsZoneResult[] = [];
     try {
       writeFileSync(srcPath, mutatedSrc);
-      challenged = await runAll(options.testName);
+      challenged = await runAll(options.testName, 'assertion-failure');
       if (signal.aborted) return;
       evidence.phaseResults.challenged = challenged.map(toSuiteResult);
       if (challenged.length !== zones.length || challenged.some(r => r.status !== 'assertion-failure')) {
