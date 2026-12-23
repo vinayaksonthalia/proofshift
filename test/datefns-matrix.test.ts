@@ -79,6 +79,25 @@ test('follow-up corpora describe distinct documented input cases with syntactica
   }
 });
 
+test('differenceInDays checks catch every ignored clock unit on at least two distinct cases', () => {
+  const day = 86_400_000;
+  const fixedOffset = /'?"?(UTC|Asia\/Kathmandu|Pacific\/Marquesas)"?'?\)/;
+  const assertions = coreExtraContractAssertions('differenceInDays').filter(text => fixedOffset.test(text));
+  const failures = (precision: number) => assertions.filter(text => {
+    let passed = true;
+    const expect = (actual: number) => ({ toBe(expected: number) { passed = Object.is(actual, expected); } });
+    const floor = (time: number) => Math.floor(time / precision) * precision;
+    const differenceInDays = (later: Date, earlier: Date) => Math.trunc((floor(+later) - floor(+earlier)) / day) || 0;
+    class TZDate extends Date { constructor(time: number, _zone: string) { super(time); } }
+    new Function('expect', 'differenceInDays', 'TZDate', text)(expect, differenceInDays, TZDate);
+    return !passed;
+  });
+  assert.deepEqual(failures(1), []);
+  for (const precision of [1000, 60_000, 3_600_000, day]) {
+    assert.ok(new Set(failures(precision).map(dateFnsCaseKey)).size >= 2, 'precision ' + precision);
+  }
+});
+
 test('checks the actual additive test on pristine code in every zone and reuses only an exact replay', async t => {
   const root = mkdtempSync(join(tmpdir(), 'proofshift-datefns-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

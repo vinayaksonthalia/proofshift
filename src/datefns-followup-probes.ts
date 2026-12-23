@@ -245,6 +245,22 @@ export function coreExtraContractAssertions(helper: string): string[] {
     ] as const) {
       add(`differenceInDays(${zoned(a)}, ${zoned(b)})`, expected);
     }
+    // Zones without daylight saving: full days equal elapsed time, truncated toward zero.
+    for (const [zone, base] of [
+      ['UTC', utc(2024, 1, 27, 13, 25, 18, 512)], ['UTC', utc(2025, 11, 30, 9, 41, 37, 204)],
+      ['Asia/Kathmandu', utc(2025, 7, 30, 7, 12, 46, 318)], ['Pacific/Marquesas', utc(2024, 9, 29, 20, 33, 21, 740)],
+    ] as const) {
+      for (const days of [1, 3, 35, 370]) {
+        for (const unit of [1, 1000, 60_000, hour]) {
+          for (const offset of [-unit, 0, unit]) {
+            const other = base + days * day + offset;
+            const expected = offset < 0 ? days - 1 : days;
+            add(`differenceInDays(${zoned(other, zone)}, ${zoned(base, zone)})`, expected);
+            add(`differenceInDays(${zoned(base, zone)}, ${zoned(other, zone)})`, expected === 0 ? 0 : -expected);
+          }
+        }
+      }
+    }
     for (const [zone, later, earlier, expected] of [
       ['America/New_York', '2024-03-10T03:30:00-04:00', '2024-03-09T03:30:00-05:00', 1],
       ['America/New_York', '2024-11-03T02:30:00-05:00', '2024-11-02T02:30:00-04:00', 1],
