@@ -5,6 +5,13 @@
   "bin": {
     "falsegreen": "bin/falsegreen.mjs"
   },
+  "files": [
+    "bin",
+    "mcp",
+    "scripts/verify-evidence.mjs",
+    "runs/evidence",
+    "skills"
+  ],
   "scripts": {
     "verify:checkpoint": "node scripts/smoke-checkpoint.mjs",
     "verify:evidence": "node scripts/verify-evidence.mjs",
