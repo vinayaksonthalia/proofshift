@@ -1,13 +1,16 @@
 // Replays one real FalseGreen find in Docker: no keys, no model calls, no network.
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DROPPED_LINE = "D.negative ||";
 const ADDED_TEST = '\nit("guards duration boundary';
-const SOURCE = "src/plugin/duration/index.js";
-const TESTS = "test/plugin/duration.test.js";
+// Fixed locations inside the Docker image; see the Dockerfile.
+const DAYJS = "/demo/dayjs";
+const JEST = "/demo/node_modules/jest/bin/jest.js";
+const SOURCE_FILE = `${DAYJS}/src/plugin/duration/index.js`;
+const TEST_FILE = `${DAYJS}/test/plugin/duration.test.js`;
 
 export function dropLine(source, line) {
   const lines = source.split("\n");
@@ -26,8 +29,8 @@ export function readCounts({ numPassedTests, numFailedTests, numTotalTests }) {
   return { passed: numPassedTests, failed: numFailedTests };
 }
 
-function runTests(dayjs, jest) {
-  const { stdout, stderr } = spawnSync(process.execPath, [jest, TESTS, "--json", "--coverage=false"], { cwd: dayjs, encoding: "utf8" });
+function runTests() {
+  const { stdout, stderr } = spawnSync(process.execPath, [JEST, TEST_FILE, "--json", "--coverage=false"], { cwd: DAYJS, encoding: "utf8" });
   try {
     return readCounts(JSON.parse(stdout));
   } catch (error) {
@@ -45,26 +48,24 @@ function runScript(name) {
   if (status !== 0) throw new Error(`${name} failed`);
 }
 
-function main(dayjs, jest) {
-  const sourceFile = join(dayjs, SOURCE);
-  const testFile = join(dayjs, TESTS);
-  const original = readFileSync(sourceFile, "utf8");
-  const withAddedTest = readFileSync(testFile, "utf8");
+function main() {
+  const original = readFileSync(SOURCE_FILE, "utf8");
+  const withAddedTest = readFileSync(TEST_FILE, "utf8");
   const broken = dropLine(original, DROPPED_LINE);
 
   console.log("\n1. A bug that passing tests missed (Day.js, case duration-151)\n");
   try {
-    writeFileSync(testFile, splitAddedTest(withAddedTest));
-    step("Original code, original tests", runTests(dayjs, jest), false);
-    writeFileSync(sourceFile, broken);
-    step("One line removed: -1 day now prints as 1 day", runTests(dayjs, jest), false);
-    writeFileSync(testFile, withAddedTest);
-    step("Same bug, plus the test FalseGreen added", runTests(dayjs, jest), true);
-    writeFileSync(sourceFile, original);
-    step("Original code, plus the test FalseGreen added", runTests(dayjs, jest), false);
+    writeFileSync(TEST_FILE, splitAddedTest(withAddedTest));
+    step("Original code, original tests", runTests(), false);
+    writeFileSync(SOURCE_FILE, broken);
+    step("One line removed: -1 day now prints as 1 day", runTests(), false);
+    writeFileSync(TEST_FILE, withAddedTest);
+    step("Same bug, plus the test FalseGreen added", runTests(), true);
+    writeFileSync(SOURCE_FILE, original);
+    step("Original code, plus the test FalseGreen added", runTests(), false);
   } finally {
-    writeFileSync(sourceFile, original);
-    writeFileSync(testFile, withAddedTest);
+    writeFileSync(SOURCE_FILE, original);
+    writeFileSync(TEST_FILE, withAddedTest);
   }
 
   console.log("\n2. Pull the plug: a real SIGKILL and resume, with a scripted model\n");
@@ -74,7 +75,5 @@ function main(dayjs, jest) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [, , dayjs, jest] = process.argv;
-  if (!dayjs || !jest) throw new Error("Usage: node scripts/try-it.mjs <Day.js folder> <Jest file>");
-  main(resolve(dayjs), resolve(jest));
+  main();
 }

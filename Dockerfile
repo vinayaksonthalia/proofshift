@@ -16,4 +16,4 @@ COPY --chown=node:node runs runs
 RUN chmod -R go-w runs
 
 USER node
-CMD ["node", "scripts/try-it.mjs", "/demo/dayjs", "/demo/node_modules/jest/bin/jest.js"]
+CMD ["node", "scripts/try-it.mjs"]
