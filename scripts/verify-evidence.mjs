@@ -72,6 +72,33 @@ function check(condition, message, failures) {
   if (!condition) failures.push(message);
 }
 
+function checkCampaignLog(d, file, acceptedResult, failures) {
+  const events = Array.isArray(d.events) ? d.events : [];
+  const cases = Array.isArray(d.cases) ? d.cases : [];
+  const times = events.map(e => Date.parse(e?.at));
+  const minutes = (Date.parse(d.completedThrough) - Date.parse(d.startedAt)) / 60_000;
+  check(minutes >= 360, `${file}: ${minutes.toFixed(1)} minutes is under six hours`, failures);
+  check(Math.abs(minutes - d.durationMinutes) <= 0.1, `${file}: durationMinutes=${d.durationMinutes} does not match its timestamps`, failures);
+  check(times.length > 1 && times.every((time, i) => Number.isFinite(time) && (i === 0 || time >= times[i - 1])), `${file}: events are out of order`, failures);
+  check(events[0]?.at === d.startedAt && events.at(-1)?.at === d.completedThrough, `${file}: events do not span the run`, failures);
+  check(d.coordinatorProcesses === 1, `${file}: coordinatorProcesses=${d.coordinatorProcesses}`, failures);
+  const finished = events.filter(e => e?.event === "child_completed").map(e => e.candidateId);
+  const caseIds = new Set(cases.map(c => c?.candidateId));
+  check(caseIds.size === cases.length && cases.length === d.completedCases && finished.length === d.completedCases
+    && finished.every(id => caseIds.has(id)), `${file}: completed cases do not match the event log`, failures);
+  const results = Object.entries(d.results ?? {});
+  check(results.reduce((sum, [, count]) => sum + count, 0) === cases.length
+    && results.every(([name, count]) => cases.filter(c => c?.result === name).length === count), `${file}: result totals do not match the cases`, failures);
+  const accepted = cases.filter(c => c?.result === acceptedResult);
+  check(accepted.length > 0 && accepted.length === d.results?.[acceptedResult], `${file}: accepted count does not match`, failures);
+  for (const c of accepted) {
+    const proven = c.verifier?.decision === "accept-tests" && c.attempts?.at(-1)?.check?.verdict === "killed"
+      && c.heldOut?.verdict === "killed" && c.replay?.verdict === "killed";
+    check(proven, `${file}: ${c.candidateId} accepted without full local evidence`, failures);
+  }
+  return { hours: (minutes / 60).toFixed(2), events, cases };
+}
+
 function verifyEvidence(dir) {
   const rows = [];
   const failures = [];
@@ -126,32 +153,6 @@ function verifyEvidence(dir) {
     check(workerReceipts > 0 && omegaCalls > 0, "qualifying-6h-v2-sanitized.json: missing active worker/Omega calls", failures);
     check(d.resourceUsage?.actualBilledSpendUsd === 0, "qualifying-6h-v2-sanitized.json: billed spend must be $0", failures);
     return `${d.duration?.campaignElapsedHours}h (${completed}/${planned}) · ${accepted} accept-tests · $0`;
-  });
-
-  runCheck("qualifying-6h-linux.json", d => {
-    const events = Array.isArray(d.events) ? d.events : [];
-    const cases = Array.isArray(d.cases) ? d.cases : [];
-    const times = events.map(e => Date.parse(e?.at));
-    const minutes = (Date.parse(d.completedThrough) - Date.parse(d.startedAt)) / 60_000;
-    check(minutes >= 360, `qualifying-6h-linux.json: ${minutes.toFixed(1)} minutes is under six hours`, failures);
-    check(times.length > 1 && times.every((time, i) => Number.isFinite(time) && (i === 0 || time >= times[i - 1])), "qualifying-6h-linux.json: events are out of order", failures);
-    check(events[0]?.at === d.startedAt && events.at(-1)?.at === d.completedThrough, "qualifying-6h-linux.json: events do not span the run", failures);
-    check(d.coordinatorProcesses === 1, `qualifying-6h-linux.json: coordinatorProcesses=${d.coordinatorProcesses}`, failures);
-    const finished = events.filter(e => e?.event === "child_completed").map(e => e.candidateId);
-    const caseIds = new Set(cases.map(c => c?.candidateId));
-    check(caseIds.size === cases.length && cases.length === d.completedCases && finished.length === d.completedCases
-      && finished.every(id => caseIds.has(id)), "qualifying-6h-linux.json: completed cases do not match the event log", failures);
-    const results = Object.entries(d.results ?? {});
-    check(results.reduce((sum, [, count]) => sum + count, 0) === cases.length
-      && results.every(([name, count]) => cases.filter(c => c?.result === name).length === count), "qualifying-6h-linux.json: result totals do not match the cases", failures);
-    const accepted = cases.filter(c => c?.result === "accepted-locally-cloud-pending");
-    check(accepted.length > 0 && accepted.length === d.results?.["accepted-locally-cloud-pending"], "qualifying-6h-linux.json: accepted count does not match", failures);
-    for (const c of accepted) {
-      const proven = c.verifier?.decision === "accept-tests" && c.attempts?.at(-1)?.check?.verdict === "killed"
-        && c.heldOut?.verdict === "killed" && c.replay?.verdict === "killed";
-      check(proven, `qualifying-6h-linux.json: ${c.candidateId} accepted without full local evidence`, failures);
-    }
-    return `${(minutes / 60).toFixed(2)}h (${cases.length}/${d.plannedCases}) · ${accepted.length} accept-tests`;
   });
 
   runCheck("dayjs-sonarcloud-verified.json", d => {
@@ -218,6 +219,20 @@ function verifyEvidence(dir) {
     return `PR #1 OK (6/6) · ${pr.newCoverage}% new LCOV · 0 S7767`;
   });
 
+  runCheck("qualifying-6h-v2-timeline.json", d => {
+    const file = "qualifying-6h-v2-timeline.json";
+    const { hours, events, cases } = checkCampaignLog(d, file, "accepted-locally-cloud-pr-ok", failures);
+    check(d.sleepEvents === 0, `${file}: sleepEvents=${d.sleepEvents}`, failures);
+    const steps = [...events, ...cases.flatMap(c => c?.timeline ?? [])].filter(step => Number.isFinite(Date.parse(step?.at)));
+    check(steps.length === d.totalTimestampedEvents, `${file}: timestamped steps do not match totalTimestampedEvents`, failures);
+    return `${hours}h (${cases.length}/${d.plannedCases}) · ${steps.length} events · macOS`;
+  });
+
+  runCheck("qualifying-6h-linux.json", d => {
+    const { hours, events, cases } = checkCampaignLog(d, "qualifying-6h-linux.json", "accepted-locally-cloud-pending", failures);
+    return `${hours}h (${cases.length}/${d.plannedCases}) · ${events.length} events · Linux`;
+  });
+
   const legacySchemas = [
     ["ms-millisecond.json", ["target", "candidate", "revision", "outcome", "sonarBaseline", "recovery"]],
     ["date-compact-offset.json", ["target", "candidate", "revision", "outcome", "sonarBaseline", "refactor"]],
@@ -238,10 +253,10 @@ function verifyEvidence(dir) {
 }
 
 function printSummary(rows, failures) {
-  console.log("FILE                                  STATUS  DETAIL");
-  console.log("------------------------------------  ------  ----------------------------------------------------");
+  console.log("FILE                                    STATUS  DETAIL");
+  console.log("--------------------------------------  ------  ----------------------------------------------------");
   for (const row of rows) {
-    console.log(`${row.file.padEnd(36)}  ${row.status.padEnd(6)}  ${row.detail}`);
+    console.log(`${row.file.padEnd(38)}  ${row.status.padEnd(6)}  ${row.detail}`);
   }
   const passed = rows.filter(r => r.status === "PASS").length;
   console.log(`\nSummary: ${passed}/${rows.length} evidence files passed offline verification.`);
