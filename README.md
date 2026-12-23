@@ -62,6 +62,41 @@ npm run campaign -- --manifest campaign.json --run runs/overnight --max-attempts
 
 Run the same command again to resume. The [campaign and troubleshooting guide](docs/TROUBLESHOOTING.md) shows the manifest format and explains common failures. The [architecture](docs/ARCHITECTURE.md) covers verification and recovery. The [demo script](docs/DEMO.md) shows how to present the live and scripted recovery evidence.
 
+## Test date libraries across timezones
+
+The larger campaign targets two date libraries, where a small mistake can show up in only some timezones:
+
+| Library | What is checked |
+| --- | --- |
+| [date-fns](https://github.com/date-fns/date-fns) | Packs of date helpers and format parsers, including `--calendar`, `--tokens`, `--core-extra`, `--parsers`, and `--core-wave2`. |
+| [day.js](https://github.com/iamkun/dayjs) | Eight plugins: calendar, duration, weekOfYear, utc, customParseFormat, minMax, relativeTime, and objectSupport. |
+
+These findings come from Sonar's `eslint-plugin-sonarjs` rules run locally on a pinned revision, not from SonarQube Cloud. Accepted results are recorded as local evidence, with Cloud acceptance pending.
+
+1. **Screen.** FalseGreen changes one behavior at a time, without calling a model. A candidate is kept only if the library's own tests miss the change and two independent checks catch it. The second check is held out from the worker.
+2. **Run.** For each kept candidate, the original and changed code run against the library's tests in up to 378 timezones. The investigator, worker, and verifier then do their jobs, and the new test is replayed in the same timezones.
+
+You need local clones at the revisions pinned in [`src/datefns-plan.ts`](src/datefns-plan.ts) and [`src/dayjs-audit.ts`](src/dayjs-audit.ts) with their dependencies installed, and a tools directory containing `eslint`, `@typescript-eslint/parser`, and `eslint-plugin-sonarjs`. Keep the clones, tools, and run directories inside this repository; `runs/` is git-ignored.
+
+```sh
+# 1. Screen. Repeat the first command for each date-fns pack.
+node src/datefns-audit.ts --repo runs/target/datefns --tools runs/target/tools \
+  --pnpm /absolute/path/to/pnpm --core-extra --screen-only --run runs/screen-core-extra
+node src/dayjs-audit.ts --repo runs/target/dayjs --tools runs/target/tools \
+  --screen-only --run runs/screen-dayjs
+
+# 2. Run every kept candidate in one campaign.
+node --env-file=.env src/qualifying-6h-campaign.ts \
+  --datefns-repo runs/target/datefns --dayjs-repo runs/target/dayjs \
+  --tools runs/target/tools --pnpm /absolute/path/to/pnpm \
+  --include-datefns-screen runs/screen-core-extra --dayjs-screen runs/screen-dayjs \
+  --run runs/qualifying
+```
+
+Add `--list` instead of `--run` to see the candidates first. Run the same command again to resume.
+
+On Linux, the worker sandbox also needs `iproute2` and unprivileged user namespaces, which Docker blocks by default. Set `TMPDIR` to a directory outside `/tmp`, because the sandbox gives each worker a private `/tmp`.
+
 ## How it was built
 
 [Tirion](https://github.com/tirioncode/tirion) is the worker FalseGreen runs, and it was used to develop the project. Tirion generated drafts of the campaign scheduler, manifest loader, checkpoint stages, and report code, which were then reviewed and corrected ([receipts](runs/evidence/tirion-campaign-development.json)). Earlier planning and build attempts that were cancelled or failed are [recorded too](runs/evidence/tirion-development.json).
@@ -70,7 +105,7 @@ Other AI tools used:
 
 - **OpenAI Codex** helped with setup, implementation, review, and validation.
 - **Google Antigravity** and **Gemini** helped with later development and troubleshooting.
-- **Claude Code** helped with the handling of model rate limits and outages, its tests, and this README.
+- **Claude Code** helped with the handling of model rate limits and outages, Linux support for the worker, extra date checks, their tests, and this README.
 
 FalseGreen also uses Future AGI's [Omega](https://github.com/future-agi/omega) packages for the investigator and verifier, and SonarQube Cloud for findings and quality gates.
 

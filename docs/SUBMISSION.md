@@ -14,11 +14,14 @@ FalseGreen is an overnight test-strengthening team. An Omega investigator starts
 - The unchanged SonarQube Cloud gate passed on FalseGreen main revision `5606537`. Final submission needs a separate check against its exact main revision. [Pinned main analysis receipt](../runs/evidence/sonar-main.json)
 - The offline smoke test is independently reproducible with `npm run verify:checkpoint`.
 
+- The date-library campaign covers date-fns and eight day.js plugins at pinned revisions. It keeps a candidate only when the library's own tests miss the change and two independent checks catch it, then verifies each new test in up to 378 timezones. Its findings come from Sonar's `eslint-plugin-sonarjs` rules run locally, so accepted results are local evidence with Cloud acceptance pending. [How it works](../README.md#test-date-libraries-across-timezones)
+- **Pending:** the timestamped log and results of the unattended six-hour campaign. No six-hour result is claimed until that log is added.
+
 The tracked receipts are field-allowlisted extracts. Raw runs and provider sessions stay local.
 
 ## Credits and implementation record
 
-Vinayak Sonthalia is the repository owner. The project uses Sonar's Tirion and SonarQube Cloud, Future AGI's Omega packages, and the authorized `ms` and `date-and-time` targets. Codex Sol agents collaborated on setup, review, validation, and implementation. Tirion was used for substantive development attempts and supervised runtime patch proposals. When routes timed out or rate-limited, Sol also implemented changes directly, including the recovery harness hardening. Google Antigravity and Gemini helped with later development and troubleshooting. Claude Code helped with the handling of model rate limits and outages, its tests, and the README. [Sanitized development receipts](../runs/evidence/tirion-development.json), [Omega cookbook](https://github.com/future-agi/omega/tree/main/examples/cookbook)
+Vinayak Sonthalia is the repository owner. The project uses Sonar's Tirion and SonarQube Cloud, Future AGI's Omega packages, and the authorized `ms` and `date-and-time` targets. The local campaign also tests the open-source date-fns and day.js libraries; it does not publish to them. Codex Sol agents collaborated on setup, review, validation, and implementation. Tirion was used for substantive development attempts and supervised runtime patch proposals. When routes timed out or rate-limited, Sol also implemented changes directly, including the recovery harness hardening. Google Antigravity and Gemini helped with later development and troubleshooting. Claude Code helped with the handling of model rate limits and outages, Linux support for the worker, extra date checks, their tests, and the README. [Sanitized development receipts](../runs/evidence/tirion-development.json), [Omega cookbook](https://github.com/future-agi/omega/tree/main/examples/cookbook)
 
 ## Sponsor feedback draft
 
