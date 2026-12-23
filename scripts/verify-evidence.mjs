@@ -182,6 +182,36 @@ function verifyEvidence(dir) {
     return `PR #1 OK (6/6) · ${pr.newCoverage}% new LCOV · 0 S7767`;
   });
 
+  runCheck("qualifying-6h-v2-timeline.json", d => {
+    check(typeof d.durationMinutes === "number" && d.durationMinutes >= 360, `qualifying-6h-v2-timeline.json: durationMinutes=${d.durationMinutes} (<360)`, failures);
+    check(d.sleepEvents === 0, `qualifying-6h-v2-timeline.json: sleepEvents=${d.sleepEvents}`, failures);
+    check(d.plannedCases === 22 && d.completedCases === 22, `qualifying-6h-v2-timeline.json: ${d.completedCases}/${d.plannedCases}`, failures);
+    check(Array.isArray(d.events) && d.events.length === 46, "qualifying-6h-v2-timeline.json: expected 46 campaign events", failures);
+    check(Array.isArray(d.cases) && d.cases.length === 22, "qualifying-6h-v2-timeline.json: expected 22 case entries", failures);
+    check(d.totalTimestampedEvents === 276, `qualifying-6h-v2-timeline.json: totalTimestampedEvents=${d.totalTimestampedEvents}`, failures);
+    if (Array.isArray(d.events)) {
+      for (let i = 1; i < d.events.length; i++) {
+        check(Date.parse(d.events[i].at) >= Date.parse(d.events[i - 1].at), "qualifying-6h-v2-timeline.json: non-monotonic event timestamps", failures);
+      }
+    }
+    return `${(d.durationMinutes / 60).toFixed(2)}h (22/22) · ${d.totalTimestampedEvents} events · macOS`;
+  });
+
+  runCheck("qualifying-6h-linux.json", d => {
+    check(typeof d.durationMinutes === "number" && d.durationMinutes >= 360, `qualifying-6h-linux.json: durationMinutes=${d.durationMinutes} (<360)`, failures);
+    check(d.coordinatorProcesses === 1, `qualifying-6h-linux.json: coordinatorProcesses=${d.coordinatorProcesses}`, failures);
+    check(d.completedCases === 20 && d.plannedCases === 47, `qualifying-6h-linux.json: ${d.completedCases}/${d.plannedCases}`, failures);
+    check(Array.isArray(d.events) && d.events.length >= 40, "qualifying-6h-linux.json: missing campaign events", failures);
+    check(Array.isArray(d.cases) && d.cases.length === 20, "qualifying-6h-linux.json: expected 20 case entries", failures);
+    check(d.results?.["accepted-locally-cloud-pending"] === 5, "qualifying-6h-linux.json: expected 5 accepted-locally-cloud-pending", failures);
+    if (Array.isArray(d.events)) {
+      for (let i = 1; i < d.events.length; i++) {
+        check(Date.parse(d.events[i].at) >= Date.parse(d.events[i - 1].at), "qualifying-6h-linux.json: non-monotonic event timestamps", failures);
+      }
+    }
+    return `${(d.durationMinutes / 60).toFixed(2)}h (${d.completedCases}/${d.plannedCases}) · ${d.events?.length ?? 0} events · Linux`;
+  });
+
   const legacySchemas = [
     ["ms-millisecond.json", ["target", "candidate", "revision", "outcome", "sonarBaseline", "recovery"]],
     ["date-compact-offset.json", ["target", "candidate", "revision", "outcome", "sonarBaseline", "refactor"]],
@@ -202,10 +232,10 @@ function verifyEvidence(dir) {
 }
 
 function printSummary(rows, failures) {
-  console.log("FILE                                  STATUS  DETAIL");
-  console.log("------------------------------------  ------  ----------------------------------------------------");
+  console.log("FILE                                    STATUS  DETAIL");
+  console.log("--------------------------------------  ------  ----------------------------------------------------");
   for (const row of rows) {
-    console.log(`${row.file.padEnd(36)}  ${row.status.padEnd(6)}  ${row.detail}`);
+    console.log(`${row.file.padEnd(38)}  ${row.status.padEnd(6)}  ${row.detail}`);
   }
   const passed = rows.filter(r => r.status === "PASS").length;
   console.log(`\nSummary: ${passed}/${rows.length} evidence files passed offline verification.`);
