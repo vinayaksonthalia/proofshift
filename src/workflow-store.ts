@@ -22,7 +22,7 @@ export type RunIdentity = {
 const stages = ["baseline", "survivor", "investigate", "challenge", "holdout", "verify", "refactor", "gate", "done"] as const;
 export type WorkflowStage = typeof stages[number];
 export type Outcome = "tests-improved" | "verified-refactor" | "deferred";
-type Attempt = { attempt: number; worker?: TirionReceipt; mutation?: MutationEvidence; refactor?: GuardedRefactorResult; patchSha256?: string; reason?: string };
+type Attempt = { attempt: number; worker?: TirionReceipt; assertion?: string; mutation?: MutationEvidence; refactor?: GuardedRefactorResult; patchSha256?: string; reason?: string };
 type PatchName = "challenger.patch" | "refactor.patch";
 
 export interface Checkpoint extends RunIdentity {

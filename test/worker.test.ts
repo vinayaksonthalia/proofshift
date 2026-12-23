@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { runTirion, workerRouteForAttempt, assertFreeRoute } from "../src/worker.ts";
+import { runTirion, workerRouteForAttempt, assertFreeRoute, workerRetryDelayMs } from "../src/worker.ts";
 
 const sentinel = "fixture-credential-must-not-appear";
 const validReceipt = {
@@ -436,4 +436,18 @@ test("attaches sanitized policyReason on calendar assertion_policy_rejected with
   assert.equal(result.policyReason, "disallowed_api");
   assert.ok(!JSON.stringify(result).includes(sentinel));
   assert.ok(!JSON.stringify(result).includes("eval"));
+});
+
+test('a rate-limited worker waits before the same route is tried again', () => {
+  const route = { provider: 'groq' as const, model: 'openai/gpt-oss-120b', apiKey: 'fake' };
+  const failed = { status: 'failed' as const, durationMs: 1, provider: 'groq', model: route.model, reason: 'provider_unavailable' as const };
+  // A per-minute limit without a hint clears within a minute.
+  assert.equal(workerRetryDelayMs(route, { ...failed, errorCategory: 'rate_limited' }), 60_000);
+  assert.equal(workerRetryDelayMs(route, { ...failed, errorCategory: 'rate_limited', retryAfterMs: 12_500 }), 12_500);
+  assert.equal(workerRetryDelayMs(route, { ...failed, errorCategory: 'rate_limited', retryAfterMs: 120_000 }), 65_000);
+  // Waiting a minute cannot restore a daily quota, and another route has its own limits.
+  assert.equal(workerRetryDelayMs(route, { ...failed, errorCategory: 'quota_exhausted' }), 0);
+  assert.equal(workerRetryDelayMs(route, { ...failed, model: 'openai/gpt-oss-20b', errorCategory: 'rate_limited' }), 0);
+  assert.equal(workerRetryDelayMs(route, { ...failed, reason: 'worker_failed', errorCategory: 'incomplete' }), 0);
+  assert.equal(workerRetryDelayMs(route, undefined), 0);
 });
