@@ -25,6 +25,13 @@ const coreExtraHelpers = [
   'differenceInDays', 'add', 'getWeekOfMonth', 'areIntervalsOverlapping',
   'max', 'min', 'getISOWeekYear', 'getWeekYear',
 ] as const;
+const coreWave2Helpers = [
+  'roundToNearestMinutes', 'roundToNearestHours', 'closestTo', 'closestIndexTo',
+  'parseJSON', 'formatDuration', 'compareAsc', 'compareDesc',
+  'isWithinInterval', 'isLeapYear', 'isSameMonth', 'getISODay', 'getDaysInYear',
+  'differenceInYears', 'differenceInISOWeekYears',
+  'setDay', 'setYear', 'endOfWeek', 'startOfWeek', 'lastDayOfWeek', 'nextDay', 'previousDay',
+] as const;
 export const tokenFiles = [
   { helper: 'parse', source: 'parse/_lib/utils.ts' },
   { helper: 'parse', source: 'parse/_lib/parsers/DateParser.ts' },
@@ -34,6 +41,14 @@ export const tokenFiles = [
   { helper: 'format', source: '_lib/format/formatters/index.ts' },
   { helper: 'format', source: '_lib/format/lightFormatters/index.ts' },
 ] as const;
+export const parserFiles = [
+  'LocalWeekYearParser.ts', 'YearParser.ts', 'ISODayParser.ts', 'LocalDayParser.ts',
+  'StandAloneLocalDayParser.ts', 'DayParser.ts', 'MonthParser.ts', 'StandAloneMonthParser.ts',
+  'QuarterParser.ts', 'StandAloneQuarterParser.ts', 'Hour1To24Parser.ts', 'Hour0to23Parser.ts',
+  'ISOWeekParser.ts', 'LocalWeekParser.ts', 'MinuteParser.ts', 'SecondParser.ts',
+  'AMPMMidnightParser.ts', 'AMPMParser.ts', 'DayPeriodParser.ts', 'EraParser.ts',
+  'ExtendedYearParser.ts', 'ISOWeekYearParser.ts', 'ISOTimezoneParser.ts', 'ISOTimezoneWithZParser.ts',
+].map(name => ({ helper: 'parse' as const, source: `parse/_lib/parsers/${name}` }));
 const findingRules = [
   'sonarjs/cognitive-complexity', 'sonarjs/regex-complexity', 'sonarjs/super-linear-regex',
 ];
@@ -45,7 +60,7 @@ const replacements: Record<string, string> = {
 
 type Ast = { type: string; range: [number, number]; operator?: string; left?: Ast; right?: Ast; [key: string]: unknown };
 type Anchor = { before: string; after: string; line: number };
-export type DateFnsPack = 'base' | 'extended' | 'variants' | 'month-days' | 'calendar' | 'tokens' | 'core-extra';
+export type DateFnsPack = 'base' | 'extended' | 'variants' | 'month-days' | 'calendar' | 'tokens' | 'core-extra' | 'parsers' | 'core-wave2';
 
 function operators(ast: unknown, includeTightenedLoops: boolean, variants: boolean, calendar = false): Ast[] {
   const hits: Ast[] = [];
@@ -244,12 +259,14 @@ export function planDateFns(repositoryPath: string, tools: string, pnpm: string,
   const variants = pack === 'variants';
   const calendar = pack === 'calendar';
   const tokens = pack === 'tokens';
+  const parsers = pack === 'parsers';
   const coreExtra = pack === 'core-extra';
+  const coreWave2 = pack === 'core-wave2';
   const scope = pack === 'month-days' ? ['parseISO'] : variants ? [...helpers, ...extendedHelpers] :
-    pack === 'extended' ? extendedHelpers : calendar ? calendarHelpers : coreExtra ? coreExtraHelpers : helpers;
-  const files = tokens ? tokenFiles : scope.map(helper => ({ helper, source: helper + '/index.ts' }));
+    pack === 'extended' ? extendedHelpers : calendar ? calendarHelpers : coreExtra ? coreExtraHelpers : coreWave2 ? coreWave2Helpers : helpers;
+  const files = tokens ? tokenFiles : parsers ? parserFiles : scope.map(helper => ({ helper, source: helper + '/index.ts' }));
   for (const { helper, source: sourcePath } of files) {
-    const threshold = coreExtra ? 1 : (calendar || tokens) ?
+    const threshold = coreExtra ? 1 : (parsers || coreWave2) ? 0 : (calendar || tokens) ?
       (sourcePath === 'parse/_lib/parsers/Hour0To11Parser.ts' ? 2 :
         ['addMonths/index.ts', 'getOverlappingDaysInIntervals/index.ts', 'parse/_lib/parsers/DateParser.ts',
           'parse/_lib/parsers/DayOfYearParser.ts', 'parse/_lib/parsers/Hour1to12Parser.ts',
@@ -271,22 +288,22 @@ export function planDateFns(repositoryPath: string, tools: string, pnpm: string,
       messages.find((message: { ruleId: string }) => findingRules.includes(message.ruleId));
     if (!finding) throw new Error('Expected date-fns SonarJS finding absent');
     const ast = parser.parse(content, { range: true });
-    const ranges = tokens ? findingRanges(ast, content,
+    const ranges = (tokens || parsers) ? findingRanges(ast, content,
       messages.filter((message: { ruleId: string }) => message.ruleId === 'sonarjs/cognitive-complexity')
         .map((message: { line: number }) => message.line)) : [];
     const anchors = pack === 'month-days' ? monthDayAnchors(content) :
-      operators(ast, threshold !== undefined, variants || calendar || tokens || coreExtra, calendar)
-      .filter(node => !tokens || ranges.some(({ range: [start, end] }) => node.range[0] >= start && node.range[1] <= end))
-      .flatMap(node => calendar ? calendarAnchors(content, node) : (tokens || coreExtra) ?
+      operators(ast, threshold !== undefined, variants || calendar || tokens || coreExtra || parsers || coreWave2, calendar)
+      .filter(node => !(tokens || parsers) || ranges.some(({ range: [start, end] }) => node.range[0] >= start && node.range[1] <= end))
+      .flatMap(node => calendar ? calendarAnchors(content, node) : (tokens || coreExtra || parsers || coreWave2) ?
         [uniqueAnchor(content, node), ...semanticAnchors(content, node)] :
         variants ? semanticAnchors(content, node) : [uniqueAnchor(content, node)])
       .filter((anchor): anchor is Anchor => anchor !== undefined);
     for (const anchor of anchors) {
       const offset = content.indexOf(anchor.before);
-      const matchingLine = tokens ? ranges.find(({ range: [start, end] }) =>
+      const matchingLine = (tokens || parsers) ? ranges.find(({ range: [start, end] }) =>
         offset >= start && offset + anchor.before.length <= end)?.line : undefined;
       const candidateId = helper.toLowerCase() + '-' + anchor.line + '-' +
-        digest((tokens ? path + '\0' : '') + anchor.before + '\0' + anchor.after).slice(0, 10);
+        digest(((tokens || parsers) ? path + '\0' : '') + anchor.before + '\0' + anchor.after).slice(0, 10);
       const target = {
         id: 'date-fns', repository: dateFnsOrigin, revision: dateFnsRevision,
         install: [pnpm, 'install', '--frozen-lockfile', '--ignore-scripts', '--offline'],

@@ -72,6 +72,7 @@ export interface TirionOptions {
   regexLine?: { path: string; line: number };
   offsetLine?: { path: string; line: number };
   calendarTest?: CalendarSpec & { path: string; title: string; testFunction: "it" | "test" };
+  dayjsTest?: { path: string; title: string; plugin: string; heldOut: readonly string[] };
   testAppend?: { path: string; title: string; heldOutInput: string };
   signal?: AbortSignal;
   route?: TirionRoute;
@@ -495,6 +496,101 @@ function appendCalendarTest(
   return { applied: true };
 }
 
+function dayjsCaseKey(statement: string): string {
+  const m = /^expect\((.+)\)\.(?:toBe|toBeNull)\(/.exec(statement);
+  return (m ? m[1] : statement).replaceAll(/\s+/g, "");
+}
+
+export function evaluateDayjsProposal(
+  answer: unknown,
+  heldOut: readonly string[],
+): { statement?: string; policyReason?: CalendarPolicyReason } {
+  if (typeof answer !== "string" || Buffer.byteLength(answer) > 2048) {
+    return { policyReason: "answer_not_string_or_oversized" };
+  }
+  const text = answer.trim();
+  const fenced = /^```(?:json)?\r?\n([\s\S]+)\r?\n```$/.exec(text)?.[1] ?? text;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fenced);
+  } catch {
+    return { policyReason: "invalid_json" };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { policyReason: "invalid_shape" };
+  }
+  const rec = parsed as Record<string, unknown>;
+  const keys = Object.keys(rec);
+  if (!Object.hasOwn(rec, "assertion") || keys.some(k => k !== "assertion" && k !== "note")) {
+    return { policyReason: "invalid_shape" };
+  }
+  if (typeof rec.assertion !== "string") {
+    return { policyReason: "invalid_shape" };
+  }
+  const stmt = rec.assertion.trim();
+  if (stmt.length > 350 || !/^[A-Za-z0-9_'".,:/{}\[\]\s+()-]+;?$/.test(stmt) || stmt.includes("//") || stmt.includes("/*")) {
+    return { policyReason: "disallowed_api" };
+  }
+  const body = stmt.endsWith(";") ? stmt.slice(0, -1) : stmt;
+  const validPrefix =
+    body.startsWith("expect(dayjs(") ||
+    body.startsWith("expect(dayjs.utc(") ||
+    body.startsWith("expect(dayjs.duration(") ||
+    body.startsWith("expect(dayjs.max(") ||
+    body.startsWith("expect(dayjs.min(");
+  const matcherIdx = body.lastIndexOf(").toBe(") >= 0 ? body.lastIndexOf(").toBe(") : body.lastIndexOf(").toBeNull(");
+  if (!validPrefix || matcherIdx < 0 || !body.endsWith(")")) {
+    return { policyReason: "disallowed_api" };
+  }
+  const matcherArgs = body.slice(matcherIdx + (body.slice(matcherIdx).startsWith(").toBeNull(") ? ").toBeNull(".length : ").toBe(".length), -1);
+  if (/[;{}]/.test(matcherArgs)) {
+    return { policyReason: "disallowed_api" };
+  }
+  // Verify parentheses balance without backtracking regexes.
+  let depth = 0;
+  for (const ch of body) {
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    if (depth < 0) return { policyReason: "disallowed_api" };
+  }
+  if (depth !== 0) {
+    return { policyReason: "disallowed_api" };
+  }
+  if (/eval|Function|process|require|import|global|__proto__|constructor|prototype|Date\.now/.test(stmt)) {
+    return { policyReason: "disallowed_api" };
+  }
+  const normalized = stmt.endsWith(";") ? stmt : `${stmt};`;
+  const key = dayjsCaseKey(normalized);
+  if (heldOut.some(h => dayjsCaseKey(h) === key)) {
+    return { policyReason: "held_out_overlap" };
+  }
+  return { statement: normalized };
+}
+
+function appendDayjsTest(
+  root: string,
+  spec: NonNullable<TirionOptions["dayjsTest"]>,
+  answer: unknown,
+): { applied: boolean; policyReason?: CalendarPolicyReason } {
+  const { statement, policyReason } = evaluateDayjsProposal(answer, spec.heldOut);
+  if (!statement) return { applied: false, ...(policyReason ? { policyReason } : {}) };
+  const path = trackedFile(root, spec.path);
+  const source = readFileSync(path, "utf8");
+  if (!source.endsWith("\n") || source.includes(JSON.stringify(spec.title)) || source.includes("'" + spec.title + "'")) {
+    return { applied: false };
+  }
+  const extra = spec.plugin === "calendar" && !source.includes("plugin/utc")
+    ? "\nimport _fgUtc from '../../src/plugin/utc'\ndayjs.extend(_fgUtc)\n"
+    : "";
+  const body = spec.plugin === "calendar"
+    ? `  const _fgPrevLocale = dayjs.locale()\n  dayjs.locale('en')\n  try {\n    ${statement}\n  } finally {\n    dayjs.locale(_fgPrevLocale)\n  }`
+    : spec.plugin === "customParseFormat"
+      ? `  jest.resetModules()\n  const _fgD = require('../../src')\n  const _fgP = require('../../src/plugin/customParseFormat')\n  const dayjs = _fgD.default || _fgD\n  dayjs.extend(_fgP.default || _fgP)\n  ${statement}`
+      : `  ${statement}`;
+  appendFileSync(path, `${extra}\nit(${JSON.stringify(spec.title)}, () => {\n${body}\n})\n`);
+  return { applied: true };
+}
+
 function replaceGeneratedOffset(root: string, spec: NonNullable<TirionOptions["offsetLine"]>, answer: unknown): boolean {
   if (typeof answer !== "string" || Buffer.byteLength(answer) > 512) return false;
   const path = trackedFile(root, spec.path);
@@ -597,7 +693,7 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
     const { root, home, provider, model, env, timeout } = validate(options);
     instructionsDirectory = mkdtempSync(join(home, "worker-instructions-"));
     const instructionsFile = join(instructionsDirectory, "instructions.txt");
-    const assertion = options.testAppend !== undefined || options.calendarTest !== undefined;
+    const assertion = options.testAppend !== undefined || options.calendarTest !== undefined || options.dayjsTest !== undefined;
     const sourceLine = options.regexLine !== undefined || options.offsetLine !== undefined;
     const proposal = options.patchPaths !== undefined || assertion || sourceLine;
     writeFileSync(instructionsFile,
@@ -671,6 +767,10 @@ export async function runTirion(options: TirionOptions): Promise<TirionReceipt> 
             const calendarResult = appendCalendarTest(root, options.calendarTest, answer);
             applied = calendarResult.applied;
             policyReason = calendarResult.policyReason;
+          } else if (options.dayjsTest) {
+            const dayjsResult = appendDayjsTest(root, options.dayjsTest, answer);
+            applied = dayjsResult.applied;
+            policyReason = dayjsResult.policyReason;
           } else if (options.regexLine) {
             applied = replaceGeneratedRegex(root, options.regexLine, answer);
           } else if (options.offsetLine) {
