@@ -12,6 +12,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY scripts scripts
 COPY --chown=node:node runs runs
+# The recovery demo refuses a run folder that other users can write to.
+RUN chmod -R go-w runs
 
 USER node
 CMD ["node", "scripts/try-it.mjs", "/demo/dayjs", "/demo/node_modules/jest/bin/jest.js"]
