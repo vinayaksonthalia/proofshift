@@ -46,6 +46,8 @@ restartPid 77195  →  run_resumed → held_out_replay_verified → verifier_acc
 
 The agents propose and review. FalseGreen's own code runs the tests: a new test must pass on the original code and fail at the intended assertion on the changed code. Each step is checkpointed, so a stopped run resumes from its last saved step.
 
+In the morning you get [a report](docs/morning-report.md) that lists what was accepted, what was not, and why.
+
 ## Try it with Docker
 
 You need only Git and Docker. No keys, no accounts, and no model calls:
