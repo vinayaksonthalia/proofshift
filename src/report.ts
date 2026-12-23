@@ -127,6 +127,54 @@ const gateChip = (gate: unknown, what: string): string => {
   return chip(`${what}: ${s}`, tone);
 };
 
+export interface CloudVerification {
+  prUrl: string;
+  prNumber: number;
+  headSha: string;
+  analysisId: string;
+  taskId: string;
+  gate: 'OK' | 'ERROR' | 'NONE';
+  coverage: string;
+  newViolations: number;
+  checksStatus: string;
+  note?: string;
+}
+
+export interface CampaignReportOptions {
+  readPatch?: (entry: CampaignEntry) => string | undefined;
+  wallClockNote?: string;
+  preservationNote?: string;
+  cloudVerifications?: Record<string, CloudVerification>;
+}
+
+const isLocalVerified = (cp: Rec | null): boolean => {
+  if (!cp) return false;
+  const verifier = isRecord(cp.verifier) ? cp.verifier : null;
+  const survivor = isRecord(cp.survivor) ? cp.survivor : null;
+  const challenger = isRecord(cp.challenger) && isRecord(cp.challenger.mutation) ? cp.challenger.mutation : null;
+  const heldOut = isRecord(cp.heldOut) ? cp.heldOut : null;
+  const replay = isRecord(cp.replay) ? cp.replay : null;
+  return verifier?.decision === 'accept-tests'
+    && survivor?.verdict === 'survived'
+    && challenger?.verdict === 'killed'
+    && heldOut?.verdict === 'killed'
+    && replay?.verdict === 'killed';
+};
+
+const phaseCounts = (mutation: unknown): string => {
+  if (!isRecord(mutation) || !isRecord(mutation.phaseResults)) return MISSING;
+  const pr = mutation.phaseResults;
+  const parts: string[] = [];
+  for (const phase of ['baseline', 'mutant', 'challenged', 'restored'] as const) {
+    const suites = asList(pr[phase]).filter(isRecord);
+    if (!suites.length) continue;
+    const expected = phase === 'challenged' ? 'assertion-failure' : 'passed';
+    const matched = suites.filter(s => s.status === expected).length;
+    parts.push(`${phase} ${matched}/${suites.length}`);
+  }
+  return parts.length ? parts.join(' · ') : MISSING;
+};
+
 const STAGE_LABEL: Record<string, string> = {
   'verified-refactor': 'Verified refactor',
   'tests-improved': 'Tests improved',
@@ -443,7 +491,7 @@ a{color:var(--green)}
 .chip.warn{background:var(--amber);color:#fff}
 .chip.bad{background:var(--red);color:#fff}
 .chip.flat{background:transparent;color:var(--dim);border-color:var(--dim)}
-.dim{color:var(--dim)}
+.dim{color:var(--dim);overflow-wrap:anywhere}
 .missing{color:var(--dim)}
 .section{border:0;border-top:1px solid var(--rule);margin:1.6rem 0 0}
 .section>summary{cursor:pointer;list-style:none;padding-top:.8rem}
@@ -460,8 +508,9 @@ th,td{padding:.45rem .7rem;border-bottom:1px solid var(--rule);text-align:left;v
 thead th{border-bottom:2px solid var(--ink);font-family:"Iowan Old Style",Georgia,serif}
 tbody th{font-weight:600;white-space:nowrap}
 .compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.compare>div{min-width:0}
 .compare h3{margin-top:0;font-size:.95rem;font-family:inherit;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
-.compare pre{margin:0;background:var(--panel);color:#f2eddc;padding:1rem 1.2rem;overflow-x:auto;border-radius:6px}
+.compare pre{margin:0;background:var(--panel);color:#f2eddc;padding:1rem 1.2rem;max-width:100%;overflow-x:auto;border-radius:6px}
 .compare code{font-size:.85rem;line-height:1.6;color:#f2eddc}
 .timeline{list-style:none;padding-left:0;margin:0}
 .timeline li{padding:.45rem 0;border-bottom:1px dashed var(--rule)}
@@ -602,9 +651,9 @@ function renderCandidateBody(input: MorningReportInput, prefix = '') {
     safePrUrl(publication?.prUrl)?.endsWith(`/pull/${publicationPr}`);
   const unsupportedOutcome = (outcome === 'verified-refactor' && !acceptsRefactor) ||
     (outcome === 'tests-improved' && !acceptsTests);
-  const localAcceptedPendingCloud = outcome === 'deferred' && acceptsTests;
+  const localAcceptedPendingCloud = outcome === 'deferred' && (acceptsTests || isLocalVerified(cp));
   const verdictLabel = unsupportedOutcome ? 'Acceptance unverified' :
-    localAcceptedPendingCloud ? 'Local tests accepted (Cloud pending)' :
+    localAcceptedPendingCloud ? 'Locally verified (Cloud pending)' :
       outcome && Object.hasOwn(STAGE_LABEL, outcome) ? STAGE_LABEL[outcome] : 'Outcome not recorded';
   const reason = escText(cp?.reason);
   const cases = [
@@ -710,27 +759,91 @@ export function renderCampaignReport(
   state: CampaignState,
   readChild: (entry: CampaignEntry) => Checkpoint | undefined,
   resolveTarget?: (candidate: CampaignCandidate) => unknown,
+  options: CampaignReportOptions = {},
 ): string {
   const counts = new Map<string, number>();
   const allReceipts: Array<{ role: string; receipt: Rec }> = [];
+  const modelTotals = new Map<string, { attempts: number; succeeded: number; unavailable: number; policyRejected: number; otherFailed: number }>();
+  const discoveries: Array<{
+    index: number;
+    entry: CampaignEntry;
+    cp: Rec;
+    target: Rec | null;
+    patch?: string;
+    cloud?: CloudVerification;
+  }> = [];
+  let totalAttempts = 0;
+  let failoverCount = 0;
+  let cloudOkCount = 0;
+  let cloudFailedCount = 0;
+  const lookupCloud = (cand: CampaignCandidate): CloudVerification | undefined =>
+    options.cloudVerifications?.[`${cand.targetId}:${cand.candidateId}`]
+    ?? options.cloudVerifications?.[cand.candidateId];
+
   const candidates = state.entries.map((entry, index) => {
     const checkpoint = readChild(entry);
-    if (isRecord(checkpoint)) allReceipts.push(...collectReceipts(checkpoint));
+    const cp = isRecord(checkpoint) ? checkpoint : null;
+    if (cp) {
+      allReceipts.push(...collectReceipts(cp));
+      const atts = asList(cp.challengerAttempts).filter(isRecord);
+      const distinctModels = new Set<string>();
+      for (const a of atts) {
+        totalAttempts++;
+        const w = isRecord(a.worker) ? a.worker : {};
+        const model = str(w.effectiveModel) ?? str(w.model) ?? 'unknown';
+        distinctModels.add(model);
+        const bucket = modelTotals.get(model) ?? { attempts: 0, succeeded: 0, unavailable: 0, policyRejected: 0, otherFailed: 0 };
+        bucket.attempts++;
+        if (w.status === 'succeeded') bucket.succeeded++;
+        else if (w.reason === 'provider_unavailable') bucket.unavailable++;
+        else if (w.reason === 'assertion_policy_rejected') bucket.policyRejected++;
+        else bucket.otherFailed++;
+        modelTotals.set(model, bucket);
+      }
+      if (distinctModels.size > 1) failoverCount++;
+    }
     const { candidate, status } = entry;
+    const rawTarget = resolveTarget?.(candidate);
     const detail = checkpoint && renderCandidateBody({
-      checkpoint, target: resolveTarget?.(candidate),
+      checkpoint, target: rawTarget,
     }, `candidate-${index + 1}-`);
-    const label = status === 'done' ? (detail?.verdictLabel ?? MISSING) : status;
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-    return `<details class="campaign-candidate">
-      <summary><strong>${esc(candidate.candidateId)}</strong> <span>${esc(candidate.targetId)}</span>
-      <span class="campaign-status">${esc(label)}</span></summary>
+    const localWin = status === 'done' && isLocalVerified(cp);
+    const cloud = localWin ? lookupCloud(candidate) : undefined;
+    const cloudOk = cloud?.gate === 'OK';
+    if (cloudOk) cloudOkCount++;
+    if (cloud?.gate === 'ERROR') cloudFailedCount++;
+    const label = status === 'done'
+      ? (localWin
+        ? (cloudOk ? 'Locally verified + Cloud PR OK'
+          : cloud?.gate === 'ERROR' ? 'Locally verified (Cloud gate failed)' : 'Locally verified (Cloud pending)')
+        : (detail?.verdictLabel ?? MISSING))
+      : status;
+    const bucketLabel = status === 'done' && !localWin && label === 'Deferred with evidence'
+      ? 'Unsuccessful / Deferred'
+      : label;
+    counts.set(bucketLabel, (counts.get(bucketLabel) ?? 0) + 1);
+    if (localWin && cp) {
+      discoveries.push({
+        index: index + 1,
+        entry,
+        cp,
+        target: unwrapTarget(rawTarget),
+        patch: options.readPatch?.(entry),
+        cloud,
+      });
+    }
+    const rowClass = localWin ? 'campaign-candidate win' : 'campaign-candidate';
+    const badgeClass = localWin ? 'chip good' : status === 'done' ? 'chip flat' : 'chip warn';
+    return `<details class="${rowClass}" id="cand-${index + 1}">
+      <summary><strong>${esc(candidate.targetId)}:${esc(candidate.candidateId)}</strong>
+      <span class="${badgeClass}">${esc(bucketLabel)}</span></summary>
       <div class="campaign-body">
         <p>${entry.attempts} launches · <code>${esc(candidate.revision)}</code>${entry.reason ? ' · ' + esc(entry.reason) : ''}</p>
         ${detail?.body ?? notRecorded('Candidate checkpoint')}
       </div>
     </details>`;
   }).join('\n');
+
   const uniqueCampaignReceipts = uniqueReceipts(allReceipts);
   const campaignSum = (k: string): number | null => {
     let total = 0, found = 0;
@@ -745,35 +858,144 @@ export function renderCampaignReport(
   const estMicros = campaignSum('estimatedUsdMicros');
   const estUsd = estMicros === null ? MISSING : `$${(estMicros / 1_000_000).toFixed(estMicros > 0 && estMicros < 10_000 ? 6 : 2)}`;
   const usageRollup = uniqueCampaignReceipts.length
-    ? `<p class="verdict-note"><strong>Campaign receipts (${uniqueCampaignReceipts.length}):</strong> Input tokens ${esc(inTok === null ? MISSING : String(inTok))} · Output tokens ${esc(outTok === null ? MISSING : String(outTok))} · Est. provider cost ${esc(estUsd)} <span class="dim">(local notional estimate ≠ billed $0 free-tier spend)</span></p>`
+    ? `<p class="verdict-note"><strong>Campaign receipts (${uniqueCampaignReceipts.length}):</strong> Input tokens ${esc(inTok === null ? MISSING : String(inTok))} · Output tokens ${esc(outTok === null ? MISSING : String(outTok))} · Est. provider cost ${esc(estUsd)} <span class="dim">(local notional estimate ≠ billed $0.00 free-tier spend)</span></p>`
     : '';
+
+  const modelRows = [...modelTotals.entries()].map(([model, s]) =>
+    `<tr><th scope="row"><code>${esc(model)}</code></th><td>${s.attempts}</td><td>${s.succeeded}</td><td>${s.unavailable}</td><td>${s.policyRejected}</td><td>${s.otherFailed}</td></tr>`).join('\n');
+  const failoverHtml = modelTotals.size
+    ? `<p class="verdict-note"><strong>Worker model attempts &amp; failover breakdown</strong> (${totalAttempts} total attempts · ${failoverCount} candidates failed over across models)</p>
+    <div class="scrollwrap"><table>
+      <thead><tr><th scope="col">Model</th><th scope="col">Attempts</th><th scope="col">Succeeded</th><th scope="col">Provider unavailable</th><th scope="col">Policy rejected</th><th scope="col">Other failed</th></tr></thead>
+      <tbody>${modelRows}</tbody>
+    </table></div>`
+    : '';
+
+  const cloudPendingCount = discoveries.length - cloudOkCount - cloudFailedCount;
+  const cloudSummary = [
+    ...(cloudOkCount ? [`${cloudOkCount} Cloud PR ${cloudOkCount === discoveries.length ? 'gate ' : ''}OK`] : []),
+    ...(cloudFailedCount ? [`${cloudFailedCount} Cloud gate failed`] : []),
+    ...(cloudPendingCount ? [`${cloudPendingCount} Pending`] : []),
+  ].join(', ');
+  const discoveriesHeading = cloudOkCount + cloudFailedCount > 0
+    ? `Locally verified discoveries (${discoveries.length}) — ${cloudSummary}`
+    : `Locally verified discoveries (${discoveries.length}) — Pending Cloud / SonarQube approval`;
+  const discoveriesSub = cloudOkCount + cloudFailedCount > 0
+    ? `Local test acceptance verifies survivor reproduction, challenger kill, held-out kill, independent replay, and independent agent review. Remote PR verification is recorded per card from SonarQube Cloud Free and GitHub Actions checks; raw checkpoints remain honestly marked <code>outcome: "deferred"</code> as immutable local-run records.`
+    : `Local test acceptance verifies survivor reproduction, challenger kill, held-out kill, independent replay, and independent agent review. It is <strong>not</strong> SonarQube Cloud acceptance — raw checkpoints remain honestly marked <code>outcome: "deferred"</code> pending remote PR analysis.`;
+  const discoveryCards = discoveries.length
+    ? `<section aria-labelledby="discoveries" class="discoveries">
+      <h2 id="discoveries">${esc(discoveriesHeading)}</h2>
+      <p class="verdict-note">${discoveriesSub}</p>
+      <div class="discovery-grid">
+      ${discoveries.map(({ index, entry, cp, target, patch, cloud }) => {
+        const mut = target && isRecord(target.mutation) ? target.mutation : null;
+        const mutLoc = mut ? `${str(mut.path) ?? MISSING}${num(mut.line) !== null ? ':' + String(num(mut.line)) : ''}` : MISSING;
+        const before = mut ? str(mut.before) : null;
+        const after = mut ? str(mut.after) : null;
+        const inv = isRecord(cp.investigator) ? cp.investigator : {};
+        const ver = isRecord(cp.verifier) ? cp.verifier : {};
+        const chMut = isRecord(cp.challenger) && isRecord(cp.challenger.mutation) ? cp.challenger.mutation : null;
+        const atts = asList(cp.challengerAttempts).filter(isRecord);
+        const attemptSummary = atts.map(a => {
+          const w = isRecord(a.worker) ? a.worker : {};
+          const m = str(w.effectiveModel) ?? str(w.model) ?? MISSING;
+          const status = str(w.status) ?? MISSING;
+          const why = str(w.reason) ?? str(w.errorCategory);
+          return `#${num(a.attempt) ?? '?'} ${m}: ${status}${why ? ' (' + why + ')' : ''}`;
+        }).join(' → ');
+        const hadFailover = new Set(atts.map(a => {
+          const w = isRecord(a.worker) ? a.worker : {};
+          return str(w.effectiveModel) ?? str(w.model) ?? '';
+        }).filter(Boolean)).size > 1;
+        const cloudBadge = cloud?.gate === 'OK'
+          ? chip('Cloud PR gate OK', 'good')
+          : cloud?.gate === 'ERROR'
+            ? chip('Cloud PR gate ERROR', 'bad')
+            : chip('Pending Cloud / SonarQube approval', 'warn');
+        const safeUrl = cloud ? safePrUrl(cloud.prUrl) : null;
+        const cloudBlock = cloud
+          ? `<div class="cloud-meta">
+            <div><dt>Cloud draft PR</dt><dd>${safeUrl ? `<a href="${esc(safeUrl)}" rel="noopener noreferrer">#${esc(String(cloud.prNumber))} (${esc(safeUrl)})</a>` : `#${esc(String(cloud.prNumber))} <span class="dim">(link rejected or invalid)</span>`}</dd></div>
+            <div><dt>PR head SHA</dt><dd><code>${esc(cloud.headSha.slice(0, 12))}</code> <span class="dim">(<code>${esc(cloud.headSha)}</code>)</span></dd></div>
+            <div><dt>SonarCloud analysis / task</dt><dd>analysis <code>${esc(cloud.analysisId)}</code> · task <code>${esc(cloud.taskId)}</code></dd></div>
+            <div><dt>Gate / coverage / checks</dt><dd>gate <strong>${esc(cloud.gate)}</strong> · coverage ${esc(cloud.coverage)} · ${esc(String(cloud.newViolations))} new violations · ${esc(cloud.checksStatus)}</dd></div>
+            ${cloud.note ? `<div class="cloud-note"><dt>Scope note</dt><dd>${esc(cloud.note)}</dd></div>` : ''}
+          </div>`
+          : '';
+        return `<article class="discovery-card">
+          <div class="discovery-head">
+            <h3><a href="#cand-${index}">${esc(entry.candidate.targetId)}:${esc(entry.candidate.candidateId)}</a></h3>
+            ${cloudBadge}
+          </div>
+          <p class="dim"><code>${esc(mutLoc)}</code> · rev <code>${esc(entry.candidate.revision.slice(0, 12))}</code>${hadFailover ? ' · ' + chip('Live failover used', 'good') : ''}</p>
+          ${before !== null && after !== null ? `<div class="compare">
+            <div><h4>Before (original)</h4><pre><code>${esc(before)}</code></pre></div>
+            <div><h4>After (surviving mutation)</h4><pre><code>${esc(after)}</code></pre></div>
+          </div>` : notRecorded('Mutation before/after diff')}
+          ${patch ? `<h4>Added regression test patch</h4><pre class="patch"><code>${esc(patch)}</code></pre>` : ''}
+          <dl class="discovery-meta">
+            <div><dt>Matrix verdicts</dt><dd>survivor: ${esc(str(isRecord(cp.survivor) ? cp.survivor.verdict : null) ?? MISSING)} · challenger: ${esc(str(chMut?.verdict) ?? MISSING)} · heldOut: ${esc(str(isRecord(cp.heldOut) ? cp.heldOut.verdict : null) ?? MISSING)} · replay: ${esc(str(isRecord(cp.replay) ? cp.replay.verdict : null) ?? MISSING)}</dd></div>
+            <div><dt>Zone coverage</dt><dd>${esc(phaseCounts(chMut))}</dd></div>
+            <div><dt>Investigator</dt><dd>${esc(str(inv.model) ?? MISSING)} · ${esc(str(inv.decision) ?? MISSING)} · ${esc(str(inv.reason) ?? MISSING)}</dd></div>
+            <div><dt>Independent verifier</dt><dd>${esc(str(ver.model) ?? MISSING)} · ${esc(str(ver.decision) ?? MISSING)} · ${esc(str(ver.reason) ?? MISSING)}</dd></div>
+            <div><dt>Worker attempts</dt><dd>${esc(attemptSummary || MISSING)}</dd></div>
+          </dl>
+          ${cloudBlock}
+        </article>`;
+      }).join('\n')}
+      </div>
+    </section>`
+    : '';
+
   const totals = [...counts].map(([label, count]) =>
     `<div><dt>${esc(label)}</dt><dd>${count}</dd></div>`).join('');
   const timeline = state.events.map(event =>
     `<li>${fmtDate(event.at)} <span>${escText(event.event)}${event.candidateId ? ' · ' + escText(event.candidateId) : ''}</span>
     <span class="dim">PID ${fmtNum(event.pid)}</span></li>`).join('');
   return reportDocument('FalseGreen Campaign Morning Report', `
-    .campaign-candidate{border:1px solid var(--rule);margin:.65rem 0;background:#fffdf7}
+    .discoveries{margin:2rem 0;padding:1.2rem;border:2px solid var(--green);background:#fffdf7;border-radius:8px;min-width:0}
+    .discovery-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:1.1rem;margin-top:1rem}
+    .discovery-card{border:1px solid var(--rule);padding:1rem 1.2rem;background:var(--paper);border-radius:6px;min-width:0}
+    .discovery-head{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap;min-width:0}
+    .discovery-head h3{margin:0;overflow-wrap:anywhere}
+    .discovery-card h4{margin:.75rem 0 .25rem;font-size:.82rem;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
+    .discovery-card pre.patch{margin:0;background:var(--panel);color:#f2eddc;padding:.85rem 1rem;max-width:100%;overflow-x:auto;border-radius:6px}
+    .discovery-card pre.patch code{color:#f2eddc;font-size:.82rem}
+    .discovery-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1rem;margin:.85rem 0 0;font-size:.9rem}
+    .discovery-meta>div{min-width:0}
+    .discovery-meta dt{font-weight:650;color:var(--dim);font-size:.8rem}
+    .discovery-meta dd{margin:.1rem 0 0;overflow-wrap:anywhere}
+    .cloud-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1rem;margin:.85rem 0 0;padding:.75rem .9rem;background:#eef5f0;border:1px solid #b8d8c5;border-radius:6px;font-size:.88rem}
+    .cloud-meta>div{min-width:0}
+    .cloud-meta .cloud-note{grid-column:1 / -1}
+    .cloud-meta dt{font-weight:650;color:var(--green);font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+    .cloud-meta dd{margin:.1rem 0 0;overflow-wrap:anywhere}
+    .campaign-candidate{border:1px solid var(--rule);margin:.65rem 0;background:#fffdf7;min-width:0}
+    .campaign-candidate.win{border-left:4px solid var(--green)}
     .campaign-candidate>summary{padding:.8rem 1rem;cursor:pointer;overflow-wrap:anywhere}
-    .campaign-candidate>summary span{color:var(--dim);margin-inline-start:.5rem}
-    .campaign-candidate>summary .campaign-status{font-weight:600;color:var(--ink)}
-    .campaign-body{padding:0 1rem 1rem}
+    .campaign-candidate>summary .chip{margin-inline-start:.6rem;vertical-align:middle}
+    .campaign-body{padding:0 1rem 1rem;min-width:0}
     .campaign-body>p code{overflow-wrap:anywhere}
     .campaign-totals{display:flex;flex-wrap:wrap;gap:.6rem;margin:1.5rem 0}
-    .campaign-totals div{border:1px solid var(--rule);padding:.45rem .9rem;min-width:8rem}
-    .campaign-totals dt{text-transform:capitalize;color:var(--dim)}
+    .campaign-totals div{border:1px solid var(--rule);padding:.45rem .9rem;min-width:8rem;background:#fffdf7}
+    .campaign-totals dt{color:var(--dim);font-size:.85rem}
     .campaign-totals dd{margin:0;font:600 2rem Georgia,serif}
-    @media(max-width:520px){.campaign-candidate>summary .campaign-status{display:block;margin-inline-start:0}}
+    @media(max-width:720px){.discoveries{padding:.9rem}.discovery-card{padding:.85rem}.discovery-meta,.cloud-meta{grid-template-columns:minmax(0,1fr)}}
+    @media(max-width:520px){.campaign-candidate>summary .chip{display:inline-block;margin:.35rem 0 0}}
   `, `
     <header>
       <p class="kicker"><strong>FalseGreen</strong> / Campaign morning report</p>
       <h1>What did your passing tests miss?</h1>
-      <p class="verdict-note">${state.entries.length} planned candidates · ${elapsedBetween(state.startedAt, state.updatedAt)} wall-clock span</p>
+      <p class="verdict-note">${state.entries.length} planned candidates · ${elapsedBetween(state.startedAt, state.updatedAt)} campaign span${options.wallClockNote ? ' · ' + esc(options.wallClockNote) : ''}</p>
       <p>${fmtDate(state.startedAt)} to ${fmtDate(state.updatedAt)}</p>
       <dl class="campaign-totals">${totals}</dl>
       ${usageRollup}
+      ${options.preservationNote ? `<p class="verdict-note"><strong>Evidence preservation:</strong> ${esc(options.preservationNote)}</p>` : ''}
+      ${failoverHtml}
     </header>
-    <section aria-labelledby="candidates"><h2 id="candidates">Candidate evidence</h2>${candidates}</section>
+    ${discoveryCards}
+    <section aria-labelledby="candidates"><h2 id="candidates">All candidate evidence (${state.entries.length})</h2>${candidates}</section>
     <details class="section"><summary><h2>Campaign activity</h2></summary>
       <div class="section-body"><ul class="timeline">${timeline}</ul></div>
     </details>

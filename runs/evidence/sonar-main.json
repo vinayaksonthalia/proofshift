@@ -1,9 +1,11 @@
 {
   "branch": "main",
-  "revision": "56065375d750f33938bdfdbaecbce96a3710d003",
-  "analysisId": "2e660c3e-ac0a-44e9-866d-d6217e35117f",
-  "analyzedAt": "2026-12-21T11:13:17+0000",
+  "revision": "252e67a5f2a8dc417d3629b6acccf894e67eb0fc",
+  "analysisId": "3f5d1456-1cb7-43c9-8e13-837a9382c833",
+  "analyzedAt": "2026-12-23T01:16:18+0000",
   "gate": "OK",
+  "openIssuesTotal": 0,
+  "hotspotsToReview": 0,
   "conditions": [
     {
       "metric": "new_reliability_rating",
@@ -26,7 +28,7 @@
     {
       "metric": "new_duplicated_lines_density",
       "status": "OK",
-      "actual": "0.0",
+      "actual": "1.9",
       "threshold": "3"
     },
     {

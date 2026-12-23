@@ -113,7 +113,7 @@ test('an agent deferral about the evidence still ends the local investigation', 
   assert.equal(state.reason, 'assertion_weak');
 });
 
-test('Cloud workflow resumes a rate-limited investigator and clears the limit reason', async t => {
+function cloudCase(t: TestContext) {
   const units = 'milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mo|years?|yrs?|y';
   const source = '\n'.repeat(77) + '  /^(?<value>-?\\d*\\.?\\d+) *(?<unit>' + units + ')?$/i.exec(string);\n';
   const aliases = {
@@ -137,6 +137,35 @@ test('Cloud workflow resumes a rate-limited investigator and clears the limit re
     sonar: { readBaseline: async () => ({ sha: revision, issues: [issue] }) } as unknown as SonarCloud,
     agentRoute, workerRoute: agentRoute, tirionHome: '', tirionExecutable: '',
   };
+  return { options, runDir, revision, target };
+}
+
+test('Cloud workflow keeps the accepted tests when every refactor worker is unavailable', async t => {
+  const { options: base, runDir, revision } = cloudCase(t);
+  const fallback = { provider: 'groq' as const, model: 'openai/gpt-oss-20b', apiKey: 'fake-groq-key' };
+  const options = { ...base, workerRoute: { ...agentRoute, fallback } };
+  await runWorkflow({ ...options, stopAt: 'survivor' });
+  const patch = 'verified patch fixture\n';
+  const killed = evidence('ms', revision, 'killed');
+  const unavailable = (attempt: number, model: string) =>
+    ({ attempt, worker: { status: 'failed', durationMs: 1, provider: 'groq', model, reason: 'provider_unavailable' } });
+  writeFileSync(join(runDir, 'challenger.patch'), patch);
+  writeFileSync(join(runDir, 'checkpoint.json'), JSON.stringify({
+    ...saved(runDir), stage: 'refactor', outcome: 'tests-improved', survivor: evidence('ms', revision, 'survived'),
+    challenger: { mutation: killed, patchSha256: createHash('sha256').update(patch).digest('hex') },
+    heldOut: killed, replay: killed, verifier: { decision: 'accept-tests' },
+    refactorAttempts: [unavailable(1, agentRoute.model), unavailable(2, fallback.model)],
+  }));
+  const state = await runWorkflow(options);
+  // Looking only at the last attempt would go back to the first model, which already failed.
+  assert.equal(state.refactorAttempts.length, 2);
+  assert.equal(state.stage, 'done');
+  assert.equal(state.outcome, 'tests-improved');
+  assert.equal(state.reason, 'refactor_workers_unavailable');
+});
+
+test('Cloud workflow resumes a rate-limited investigator and clears the limit reason', async t => {
+  const { options, runDir, revision, target } = cloudCase(t);
   await runWorkflow({ ...options, stopAt: 'survivor' });
   // The mutation engine needs the real target package, so start from its recorded result.
   writeFileSync(join(runDir, 'checkpoint.json'), JSON.stringify({

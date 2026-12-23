@@ -39,6 +39,10 @@ export type WorkflowOptions = {
   };
 };
 
+/** Every earlier receipt, so a model that already failed is not picked again. */
+const workerReceipts = (attempts: Checkpoint["challengerAttempts"]) =>
+  attempts.flatMap(({ worker }) => worker ? [worker] : []);
+
 export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint> {
   const { repositoryPath, runDir, target, issueKey, sonarBranch, sonar, workerRoute, agentRoute, signal } = options;
   const select = <T extends { id: string }>(candidates: T[]) =>
@@ -133,8 +137,12 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             defer("challenger_attempts_exhausted");
             break;
           }
+          const selectedRoute = workerRouteForAttempt(workerRoute, workerReceipts(state.challengerAttempts));
+          if (!selectedRoute) {
+            defer("All configured free worker routes unavailable.");
+            break;
+          }
           const attempt = { attempt: state.challengerAttempts.length + 1 } as Checkpoint["challengerAttempts"][number];
-          const selectedRoute = workerRouteForAttempt(workerRoute, state.challengerAttempts.at(-1)?.worker);
           state.challengerAttempts.push(attempt);
           run.save("challenge", "challenger_started", attempt.attempt);
           let patch: string | undefined;
@@ -238,8 +246,14 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             run.save("done", "tests_improved");
             break;
           }
+          const selectedRoute = workerRouteForAttempt(workerRoute, workerReceipts(state.refactorAttempts));
+          if (!selectedRoute) {
+            // The accepted tests stand on their own, so keep them rather than deferring the case.
+            state.reason = "refactor_workers_unavailable";
+            run.save("done", "tests_improved");
+            break;
+          }
           const attempt = { attempt: state.refactorAttempts.length + 1 } as Checkpoint["refactorAttempts"][number];
-          const selectedRoute = workerRouteForAttempt(workerRoute, state.refactorAttempts.at(-1)?.worker);
           state.refactorAttempts.push(attempt);
           run.save("refactor", "refactor_started", attempt.attempt);
           const { path, line } = candidate.target.mutation;

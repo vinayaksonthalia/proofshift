@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+const script = "scripts/verify-evidence.mjs";
+
+function runScript(args) {
+  return spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+}
+
+function copyEvidence(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "fg-verify-evidence-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync("runs/evidence", dir, { recursive: true });
+  return dir;
+}
+
+function mutateJson(dir, fileName, mutator) {
+  const path = join(dir, fileName);
+  const data = JSON.parse(readFileSync(path, "utf8"));
+  mutator(data);
+  writeFileSync(path, JSON.stringify(data, null, 2));
+}
+
+test("verify-evidence passes cleanly on real runs/evidence", () => {
+  const res = runScript([]);
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.match(res.stdout, /12\/12 evidence files passed/);
+});
+
+test("verify-evidence rejects tampered gate, blank analysisId, repeated work, short duration, and leaks", t => {
+  const cases = [
+    ["sonar-main.json", d => { d.gate = "ERROR"; }, /gate is ERROR/],
+    ["dayjs-sonarcloud-verified.json", d => { d.pullRequests[0].analysisId = ""; }, /blank analysisId for #1/],
+    ["plug-test-rerun-20261223.json", d => { d.recovery.completedWorkRepeated = true; }, /completedWorkRepeated must be false/],
+    ["qualifying-6h-v2-sanitized.json", d => { d.duration.campaignElapsedMinutes = 120; }, /campaignElapsedMinutes=120/],
+    ["qualifying-6h-linux.json", d => { d.completedThrough = d.events[1].at; }, /under six hours/],
+    ["qualifying-6h-linux.json", d => { d.events.reverse(); }, /events are out of order/],
+    ["qualifying-6h-linux.json", d => { d.cases.pop(); }, /completed cases do not match/],
+    ["qualifying-6h-linux.json", d => { d.cases.find(c => c.result.startsWith("accepted")).replay.verdict = "survived"; }, /accepted without full local evidence/],
+    ["qualifying-6h-linux.json", d => { const [first] = d.cases.filter(c => c.result.startsWith("accepted")); d.cases = d.cases.map(c => c.result.startsWith("accepted") ? first : c); }, /completed cases do not match/],
+    ["qualifying-6h-linux.json", d => { d.results["caught-by-existing-tests"] = 99; }, /result totals do not match/],
+    ["qualifying-6h-linux.json", d => { delete d.completedThrough; }, /under six hours/],
+    ["qualifying-6h-v2-sanitized.json", d => { d.startedAt = new Date(Date.parse(d.updatedAt) - 1000).toISOString(); }, /does not match its timestamps/],
+    ["qualifying-6h-v2-sanitized.json", d => { d.locallyAcceptedImprovements = [{}, {}, {}, {}]; }, /accepted without full local evidence/],
+    ["dayjs-sonarcloud-verified.json", d => { d.pullRequests = d.pullRequests.map(() => d.pullRequests[0]); }, /expected PRs 1 to 4 once each/],
+    ["sonar-main.json", d => { d.note = "sk-or-v1-1234567890abcdef1234"; }, /hygiene violation \(sk_token\)/],
+    ["sonar-main.json", d => { d.note = "C:\\Users\\example"; }, /hygiene violation \(home_path\)/],
+    ["sonar-main.json", d => { d.note = "/Users/example/secret"; }, /hygiene violation \(home_path\)/],
+    ["sonar-main.json", d => { d.note = "gsk_1234567890abcdef"; }, /hygiene violation \(gsk_token\)/],
+  ];
+  for (const [fileName, mutator, expected] of cases) {
+    const dir = copyEvidence(t);
+    mutateJson(dir, fileName, mutator);
+    const res = runScript(["--dir", dir]);
+    assert.equal(res.status, 1, `expected failure for ${fileName}`);
+    assert.match(res.stderr, expected);
+  }
+});
+
+test("verify-evidence reports a file that is not an object instead of crashing", t => {
+  const dir = copyEvidence(t);
+  writeFileSync(join(dir, "sonar-main.json"), "null");
+  const res = runScript(["--dir", dir]);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /sonar-main\.json: expected a JSON object/);
+  assert.match(res.stdout, /11\/12 evidence files passed/);
+});
+
+test("verify-evidence rejects path traversal outside allowed roots", () => {
+  const res = runScript(["--dir", "/etc"]);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /escapes allowed roots/);
+});

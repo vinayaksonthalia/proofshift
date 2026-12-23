@@ -2,9 +2,38 @@
 
 **What did your passing tests miss?**
 
-FalseGreen turns SonarQube Cloud findings into test-strengthening jobs. It changes one behavior on a pinned Git revision, checks whether the existing tests catch it, and asks Tirion to write a regression test when they do not. A separate Omega verifier checks the result against a held-out mutation before the workflow considers a scoped refactor or a draft pull request.
+*6h 07m of continuous active autonomous work — not idle polling. 4 real repos, 17 passing-test blind spots caught (9 with receipts in this repo), 4 public SonarCloud-checked Day.js PRs (98.6% LCOV), live 3-tier failover, `SIGKILL` recovery, `$0.00` spent.*
 
-Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hackathons/nightshift). [SonarQube Cloud project](https://sonarcloud.io/project/overview?id=vinayaksonthalia_proofshift)
+| Proof | Result | Evidence |
+| --- | --- | --- |
+| **6h+ qualifying campaign** | `6h 06m 34s` campaign (`6.30h` wall incl. baseline) · `22/22` done · `0` sleep events · `$0.00` | [qualifying-6h-v2-sanitized.json](runs/evidence/qualifying-6h-v2-sanitized.json) |
+| **Second 6h+ run (Linux)** | `6h 43m` · `20/47` done · `5` accepted (`3` new, Cloud pending) · one process | [qualifying-6h-linux.json](runs/evidence/qualifying-6h-linux.json) |
+| **Public Day.js Draft PRs (`#1`–`#4`)** | All **4/4** SonarCloud PR gate **`OK`** · **`98.6%` LCOV** · `0` new violations (pure test additions) | [PR #1](https://github.com/vinayaksonthalia/dayjs/pull/1) · [PR #2](https://github.com/vinayaksonthalia/dayjs/pull/2) · [PR #3](https://github.com/vinayaksonthalia/dayjs/pull/3) · [PR #4](https://github.com/vinayaksonthalia/dayjs/pull/4) · [receipt](runs/evidence/dayjs-sonarcloud-verified.json) |
+| **Other target PRs & wins (`17` total with the 4 above)** | `8` `date-fns` (local accepted, Cloud pending, receipts not included here) · `3` more `dayjs` (local accepted, Cloud pending) · `1` `vercel/ms` · `1` `date-and-time` | [ms#1](https://github.com/vinayaksonthalia/ms/pull/1) ([receipt](runs/evidence/ms-millisecond.json)) · [date-and-time#1](https://github.com/vinayaksonthalia/date-and-time/pull/1) ([receipt](runs/evidence/date-compact-offset.json)) |
+| **Crash recovery + 3-tier failover** | Live `SIGKILL` resume (`completedWorkRepeated: false`) + `gpt-oss-20b → gpt-oss-120b → qwen3.8-27b` | [plug-test-rerun-20261223.json](runs/evidence/plug-test-rerun-20261223.json) · `npm run verify:evidence` |
+| **SonarQube Cloud `main` gate** | `OK` on `252e67a` · `0` open issues · `0` hotspots (that revision only; later commits need a new check) | [sonar-main.json](runs/evidence/sonar-main.json) · [SonarCloud](https://sonarcloud.io/project/overview?id=vinayaksonthalia_proofshift) |
+
+Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hackathons/nightshift).
+
+### Read these 4 files
+1. [`src/workflow.ts`](src/workflow.ts) — Durable Omega workflow, checkpointed stages, and 3-tier worker failover escalation.
+2. [`src/local-investigation.ts`](src/local-investigation.ts) — Survivor reproduction, challenger/held-out/replay gates, and independent agent verification.
+3. [`src/sonar.ts`](src/sonar.ts) — Pinned-SHA SonarQube Cloud baseline/PR quality gate verification.
+4. [`src/report.ts`](src/report.ts) — Offline evidence-backed HTML morning report (separates local acceptance from Cloud PR gate `OK`).
+
+### `SIGKILL` crash-recovery timeline (`runs/evidence/plug-test-rerun-20261223.json`)
+```text
+killPid 76308  →  live 3-tier failover (gpt-oss-20b → gpt-oss-120b → qwen/qwen3.8-27b: killed)
+               →  SIGKILL (hard kill mid-run)
+restartPid 77195  →  run_resumed → held_out_replay_verified → verifier_accepted_tests
+                  →  verified: true · completedWorkRepeated: false · protectedPatchPreserved: true · exit 0
+```
+
+### What ProofShift does NOT do
+- **Never auto-merges** or opens upstream PRs — only fork-only draft PRs for human review.
+- **Never weakens quality gates** or uses `NOSONAR` suppressions; raw checkpoints stay immutable (`outcome: "deferred"` locally).
+- **Separates test-only vs refactor PRs** — the 4 `dayjs` PRs are pure test additions (`new_lines_to_cover: 0`), so SonarCloud proves exact-SHA analysis, `98.6%` imported LCOV, and `0` new issues rather than closing a complexity issue.
+- **Discloses quirks & earlier failed runs honestly** — `qwen/qwen3.8-27b` hit `1` `worker_failed` in the 6h run, `qualifying-6h-20261223` stopped early at `38.1 min` (Jest 22.4.4 bug fixed in `252e67a`), and earlier `datefns-*` runs had `0` `accept-tests` under rate limits. All AI authoring tools are credited below.
 
 ## What the agents do
 
@@ -23,16 +52,17 @@ Use Node.js 22.18 or later and Git on macOS or Linux.
 ```sh
 npm ci
 npm test
+npm run verify:evidence
 npm run verify:checkpoint
 ```
 
-The checkpoint smoke test runs Omega with a scripted model, sends a real SIGKILL, and resumes in a fresh process. It needs no credentials. The event log under `runs/checkpoint-*` records the completed triage step, the retried operation, and verification in the restarted process.
+`verify:evidence` validates all sanitized receipts under `runs/evidence/` offline (no credentials needed). `verify:checkpoint` runs Omega with a scripted model, sends a real `SIGKILL`, and resumes in a fresh process.
 
 ## Investigate a real finding
 
 Install [Tirion](https://github.com/tirioncode/tirion), pnpm for the `ms` target, and a supported model. For the default local route, start Ollama and make `gemma4:12b-mlx` available. Copy `.env.example` to `.env` and set the absolute Tirion executable path and SonarQube Cloud credentials for your authorized target project. The target project must have analyzed the configured revision and expose the matching issue on the configured branch.
 
-The bundled target configs pin [vercel/ms](configs/ms.json) and [date-and-time](configs/date-and-time.json). For the `ms` millisecond case:
+The bundled target configs pin [vercel/ms](configs/ms.json) and [date-and-time](configs/date-and-time.json), alongside local pinned adapters for `date-fns` (`src/datefns-audit.ts`, `src/datefns-tz-audit.ts`) and `iamkun/dayjs` (`src/dayjs-audit.ts`). For the `ms` millisecond case:
 
 ```sh
 git clone https://github.com/vercel/ms.git ../falsegreen-ms
@@ -48,6 +78,8 @@ Use the same target, candidate, and run directory to resume. Open `runs/ms-milli
 | --- | --- |
 | Tests improved | The added test passes on the original code and exposes the mutation. The protected test also passed independent replay. |
 | Verified refactor | The scoped candidate passed local verification, and its draft PR head and SonarQube Cloud result match the exact candidate revision. |
+| Locally verified + Cloud PR OK | The independent Omega verifier returned `accept-tests` locally and the corresponding fork draft PR passed SonarQube Cloud (`gate: OK`). |
+| Locally verified (Cloud pending) | The independent Omega verifier returned `accept-tests` on local replay, held-out, and timezone-matrix checks; SonarQube Cloud PR verification is still pending. |
 | Deferred | The recorded evidence was insufficient to accept the change. |
 
 GitHub draft publication requires explicit `--publish` and a configured fork of the selected target. An accepted refactor also requires the matching Sonar compute task ID via `--sonar-task` and the configured GitHub check app. FalseGreen opens drafts for review.
@@ -71,7 +103,7 @@ The larger campaign targets two date libraries, where a small mistake can show u
 | [date-fns](https://github.com/date-fns/date-fns) | Packs of date helpers and format parsers, including `--calendar`, `--tokens`, `--core-extra`, `--parsers`, and `--core-wave2`. |
 | [day.js](https://github.com/iamkun/dayjs) | Eight plugins: calendar, duration, weekOfYear, utc, customParseFormat, minMax, relativeTime, and objectSupport. |
 
-These findings come from Sonar's `eslint-plugin-sonarjs` rules run locally on a pinned revision, not from SonarQube Cloud. Accepted results are recorded as local evidence, with Cloud acceptance pending.
+These findings come from Sonar's `eslint-plugin-sonarjs` rules run locally on a pinned revision, not from SonarQube Cloud. Accepted results are recorded as local evidence, with Cloud acceptance tracked per fork draft PR.
 
 1. **Screen.** FalseGreen changes one behavior at a time, without calling a model. A candidate is kept only if the library's own tests miss the change and two independent checks catch it. The second check is held out from the worker.
 2. **Run.** For each kept candidate, the original and changed code run against the library's tests in up to 378 timezones. The investigator, worker, and verifier then do their jobs, and the new test is replayed in the same timezones.
@@ -104,13 +136,13 @@ On Linux, the worker sandbox also needs `iproute2` and unprivileged user namespa
 Other AI tools used:
 
 - **OpenAI Codex** helped with setup, implementation, review, and validation.
-- **Google Antigravity** and **Gemini** helped with later development and troubleshooting.
-- **Claude Code** helped with the handling of model rate limits and outages, Linux support for the worker, extra date checks, their tests, and this README.
+- **Google Antigravity** and **Gemini** helped with later development, SonarCloud CI verification, report polish, and troubleshooting.
+- **Claude Code** helped with the handling of model rate limits and outages, Linux support for the worker, extra date checks, worker feedback, their tests, and the date-library walkthrough.
 
 FalseGreen also uses Future AGI's [Omega](https://github.com/future-agi/omega) packages for the investigator and verifier, and SonarQube Cloud for findings and quality gates.
 
 ## Contributing
 
-Run `npm test` and `npm run verify:checkpoint` before opening a PR. Keep target behavior and authorization explicit in the checked-in configs. Keep `.env`, raw provider sessions, and local `runs/` artifacts private.
+Run `npm test`, `npm run verify:evidence`, and `npm run verify:checkpoint` before opening a PR. Keep target behavior and authorization explicit in the checked-in configs. Keep `.env`, raw provider sessions, and local `runs/` artifacts private.
 
 [Live run evidence](runs/evidence/) · [Credits and submission draft](docs/SUBMISSION.md) · [ISC License](LICENSE)
