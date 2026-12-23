@@ -162,7 +162,7 @@ export async function runEngineer(options: EngineerOptions): Promise<AgentReceip
       const step: StepReceipt = { stage, provider: route.provider, model: route.model };
       const local = route.provider === 'ollama';
       const selector = stage === 'select-evidence';
-      // Unenforced JSON-only prompts let hosted models rename the key, which discards a reproduced survivor.
+      // Unenforced JSON-only prompts let Groq models rename the key, which discards a reproduced survivor.
       const structured = local || route.provider === 'groq';
       const structuredFetch: typeof fetch = async (resource, init) => {
         const body = JSON.parse(String(init?.body));
