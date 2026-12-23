@@ -55,7 +55,34 @@ test('a fresh Omega decision consumes only its independently chosen compact evid
   assert.ok(decision.includes(source.source));
   assert.ok(!decision.includes('execution-only-context') && !decision.includes('finding-only-context'));
   assert.ok(requests.every(({ body }) => !JSON.stringify(body).includes('tool_calls')));
-  assert.ok(requests.every(({ body }) => !('response_format' in body) && body.reasoning_effort === 'low'));
+  assert.ok(requests.every(({ body }) => body.reasoning_effort === 'low'));
+});
+
+test('Groq answers are held to the same strict schema and key guidance as local answers', async context => {
+  const { requests, runDir, fetch } = fixture(context, [
+    { text: '{"section":"source"}' }, { text: '{"decision":"defer","reason":"contract_unclear"}' },
+  ]);
+  const receipt = await runEngineer({ runDir, fetch, role: 'investigator', route: primary, evidence: facts, evidenceSections });
+  assert.equal(receipt.reason, 'contract_unclear');
+  const formats = requests.map(({ body }) => body.response_format as { type: string; json_schema: {
+    strict: boolean; schema: { required: string[]; properties: Record<string, { enum: string[] }> };
+  } });
+  assert.ok(formats.every(format => format.type === 'json_schema' && format.json_schema.strict));
+  assert.deepEqual(formats.map(format => format.json_schema.schema.required), [['section'], ['decision', 'reason']]);
+  assert.deepEqual(formats[0].json_schema.schema.properties.section.enum, ['finding', 'execution', 'source']);
+  assert.ok(formats[1].json_schema.schema.properties.decision.enum.includes('defer'));
+  assert.ok(JSON.stringify(requests[0].body.messages).includes('The JSON key is the literal word'));
+  // Groq reasoning models keep their own token budget: a 96-token cap would cut the answer off.
+  assert.ok(requests.every(({ body }) => body.max_tokens !== 96 && body.reasoning_effort === 'low'));
+});
+
+test('OpenRouter requests keep the prompt-only answer format', async context => {
+  const { requests, runDir, fetch } = fixture(context, [
+    { text: '{"section":"source"}' }, { text: '{"decision":"defer","reason":"contract_unclear"}' },
+  ]);
+  await runEngineer({ runDir, fetch, role: 'investigator', route: fallback, evidence: facts, evidenceSections });
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every(({ body }) => !('response_format' in body)));
 });
 
 test('provider refusal after selection retries only the decision on an explicit free route', async context => {

@@ -162,11 +162,11 @@ export async function runEngineer(options: EngineerOptions): Promise<AgentReceip
       const step: StepReceipt = { stage, provider: route.provider, model: route.model };
       const local = route.provider === 'ollama';
       const selector = stage === 'select-evidence';
-      const localFetch: typeof fetch = async (resource, init) => {
+      // Unenforced JSON-only prompts let hosted models rename the key, which discards a reproduced survivor.
+      const structured = local || route.provider === 'groq';
+      const structuredFetch: typeof fetch = async (resource, init) => {
         const body = JSON.parse(String(init?.body));
-        body.reasoning_effort = 'none';
-        body.temperature = 0;
-        body.max_tokens = 96;
+        if (local) Object.assign(body, { reasoning_effort: 'none', temperature: 0, max_tokens: 96 });
         body.response_format = {
           type: 'json_schema', json_schema: {
             name: selector ? 'evidence_selection' : 'decision',
@@ -183,14 +183,14 @@ export async function runEngineer(options: EngineerOptions): Promise<AgentReceip
       };
       const provider = new ChatCompletionsCompatibleProvider({
         id: 'falsegreen-model', model: route.model, baseUrl: endPoint(route.provider), apiKey: route.apiKey,
-        fetch: local ? localFetch : readFetch, totalTimeoutMs: 60_000, defaultMaxOutputTokens: 512,
+        fetch: structured ? structuredFetch : readFetch, totalTimeoutMs: 60_000, defaultMaxOutputTokens: 512,
         reasoningEffort: route.provider === 'groq' ? 'low' : undefined,
         ...(route.provider === 'openrouter' && {
           openRouter: { provider: { allowFallbacks: false, maxPrice: { prompt: 0, completion: 0 } } },
         }),
       });
       const providerRegistry = new ProviderRegistry().register(provider);
-      const localInstructions = selector
+      const structuredInstructions = selector
         ? '\nThe JSON key is the literal word "section". Only the VALUE is selected, never the key. Valid JSON example: {"section":"execution"}. If the facts already summarize the finding and test verdict, prioritize a public-contract source excerpt to resolve the behavioral relevance of the mutation. Choose only from the available evidence. Do not add Markdown or any other text.'
         : '\nUse the literal keys "decision" and "reason". Do not add Markdown or any other text. A survived mutation may warrant a bounded experiment if the changed input is covered by public contract and untouched tests pass. A killed challenge with killed independent holdout and replay is positive local test evidence if the added assertion checks a public contract. The Cloud gate is relevant only to refactor acceptance. Decide on the supplied facts. The allowed decision literals are ' +
           JSON.stringify(properties.decision) + '; the allowed reason literals are ' + JSON.stringify(properties.reason) +
@@ -198,7 +198,7 @@ export async function runEngineer(options: EngineerOptions): Promise<AgentReceip
       const engineer = agent({
         id: selector ? role + '-evidence-selector' : role === 'refactor-verifier' ? 'verifier' : role,
         name: role + (selector ? ' evidence selector' : ''), model: 'falsegreen-model',
-        instructions: local ? instructions + localInstructions : instructions, tools: [], sandbox: { mode: 'none' },
+        instructions: structured ? instructions + structuredInstructions : instructions, tools: [], sandbox: { mode: 'none' },
         memory: selector ? false : {
           enabled: true, scopes: ['agent'], topK: 2, workingMemory: false, proceduralLearning: false,
           proceduralInstructions: false, retrieval: { answerTimeSelection: false },
