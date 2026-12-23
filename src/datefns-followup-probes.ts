@@ -567,6 +567,7 @@ export function coreWave2ContractAssertions(helper: string): string[] {
     assertions.push(`expect(+roundToNearestMinutes(${plain(utc(2024, 5, 16, 12, 10))}, { nearestTo: 0, in: tz('UTC') })).toBeNaN();`);
     assertions.push(`expect(+roundToNearestMinutes(${plain(utc(2024, 5, 15, 12, 10))}, { nearestTo: 31, in: tz('UTC') })).toBeNaN();`);
     assertions.push(`expect(+roundToNearestMinutes(${plain(utc(2024, 5, 16, 12, 10))}, { nearestTo: 32, in: tz('UTC') })).toBeNaN();`);
+    assertions.push(`expect(+roundToNearestMinutes(${plain(utc(2024, 5, 17, 12, 10))}, { nearestTo: 32, in: tz('UTC') })).toBeNaN();`);
   }
   if (helper === 'roundToNearestHours') {
     for (const [d, h, m, opts, ed, eh] of [
@@ -583,6 +584,7 @@ export function coreWave2ContractAssertions(helper: string): string[] {
     assertions.push(`expect(+roundToNearestHours(${plain(utc(2024, 5, 16, 12, 0))}, { nearestTo: 0, in: tz('UTC') })).toBeNaN();`);
     assertions.push(`expect(+roundToNearestHours(${plain(utc(2024, 5, 15, 12, 0))}, { nearestTo: 13, in: tz('UTC') })).toBeNaN();`);
     assertions.push(`expect(+roundToNearestHours(${plain(utc(2024, 5, 16, 12, 0))}, { nearestTo: 14, in: tz('UTC') })).toBeNaN();`);
+    assertions.push(`expect(+roundToNearestHours(${plain(utc(2024, 5, 17, 12, 0))}, { nearestTo: 14, in: tz('UTC') })).toBeNaN();`);
   }
   if (helper === 'closestTo' || helper === 'closestIndexTo') {
     const b = utc(2024, 5, 15, 12);
@@ -724,6 +726,10 @@ export function coreWave2ContractAssertions(helper: string): string[] {
       [17, 6, `{ weekStartsOn: 1, in: tz('UTC') }`, 22],
       [22, 8, `{ in: tz('UTC') }`, 24],
       [25, -2, `{ in: tz('UTC') }`, 21],
+      [26, 8, `{ in: tz('UTC') }`, 31],
+      [27, -2, `{ in: tz('UTC') }`, 21],
+      [28, 0, `{ in: tz('UTC') }`, 23],
+      [29, 6, `{ in: tz('UTC') }`, 29],
     ] as const) add(`+setDay(${plain(utc(2024, 5, d, 12))}, ${target}, ${opts})`, utc(2024, 5, ed, 12));
   }
   if (helper === 'setYear') {
@@ -750,17 +756,19 @@ export function coreWave2ContractAssertions(helper: string): string[] {
       [15, `{ in: tz('UTC') }`, 15],
       [12, `{ weekStartsOn: 1, in: tz('UTC') }`, 16],
       [9, `{ weekStartsOn: 1, in: tz('UTC') }`, 9],
+      [16, `{ weekStartsOn: 1, in: tz('UTC') }`, 16],
       [15, `{ weekStartsOn: 6, in: tz('UTC') }`, 21],
+      [22, `{ weekStartsOn: 6, in: tz('UTC') }`, 28],
     ] as const) add(`+${helper}(${plain(utc(2024, 5, d, 15, 30))}, ${opts})`, utc(2024, 5, ed, ms[0], ms[1], ms[2], ms[3]));
   }
   if (helper === 'nextDay') {
     for (const [d, target, ed] of [
-      [12, 3, 19], [12, 4, 13], [12, 0, 16], [12, 6, 15], [15, 0, 16], [9, 1, 10],
+      [12, 3, 19], [13, 4, 20], [14, 5, 21], [12, 4, 13], [12, 0, 16], [12, 6, 15], [15, 0, 16], [9, 1, 10],
     ] as const) add(`+nextDay(${plain(utc(2024, 5, d, 12))}, ${target}${utcTz})`, utc(2024, 5, ed, 12));
   }
   if (helper === 'previousDay') {
     for (const [d, target, ed] of [
-      [12, 3, 5], [12, 2, 11], [12, 0, 9], [12, 6, 8], [9, 6, 8], [15, 5, 14],
+      [12, 3, 5], [13, 4, 6], [14, 5, 7], [12, 2, 11], [12, 0, 9], [12, 6, 8], [9, 6, 8], [15, 5, 14],
     ] as const) add(`+previousDay(${plain(utc(2024, 5, d, 12))}, ${target}${utcTz})`, utc(2024, 5, ed, 12));
   }
   return [...new Set(assertions)];
