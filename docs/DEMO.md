@@ -1,5 +1,7 @@
 # Demo script
 
+This was the plan for the video. The final cut runs 2:58 and also shows the Docker demo and the MCP server.
+
 Target length **2:45** (the hackathon limit is 3 minutes). The video must show three things: **Tirion building this project**, **the agents at work**, and **the pull-the-plug test**. Keep keys, `.env` and raw sessions off screen.
 
 | Time | Show | Say |

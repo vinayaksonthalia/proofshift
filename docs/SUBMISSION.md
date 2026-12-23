@@ -21,7 +21,7 @@ FalseGreen is an overnight test-strengthening team. An Omega investigator starts
   - Fresh live `demo:plug-test` rerun (`runs/verify-plug-rerun-20261223`, exit `0`, `1m39s`) verifying both the local `src/workflow.ts` 3-tier failover fix (`gpt-oss-20b` → `gpt-oss-120b` → `qwen/qwen3.8-27b` succeeded & killed) and `SIGKILL` recovery (`killPid: 76308` → `restartPid: 77195`, `completedWorkRepeated: false`, `protectedPatchPreserved: true`). [Sanitized rerun receipt](../runs/evidence/plug-test-rerun-20261223.json)
   - Reproducible offline proofs: `npm run verify:evidence` (`14/14` receipts) and `npm run verify:checkpoint`.
 - **Date-library campaign & Linux/feedback hardening (PR #6):** The date-library campaign covers `date-fns` and eight `day.js` plugins at pinned revisions, keeping candidates only when library tests miss the change and two independent checks catch it across up to 378 timezones. PR #6 (`fix/linux-worker-tempdir`, `2711728`) adds confined Linux `TMPDIR`, Groq strict `json_schema` output, leak-free worker miss feedback (`src/challenger-feedback.ts`), fixed-offset `differenceInDays` probes, and 60s `rate_limited` waits.
-- **Historical PR cleanup:** Private `vinayaksonthalia/proofshift` PRs `#1`, `#2`, and `#3` are **`CLOSED`** as superseded by `main` (`252e67a`).
+- **Historical PR cleanup:** `vinayaksonthalia/proofshift` PRs `#1`, `#2`, and `#3` are **`CLOSED`** as superseded by `main` (`252e67a`).
 - **SonarQube Cloud `main` gate:** Passing (`OK`) on `main` revision **`252e67a5f2a8dc417d3629b6acccf894e67eb0fc`** (`analysisId: 3f5d1456-1cb7-43c9-8e13-837a9382c833`, `2026-12-23T01:16:18+0000`, `0` open issues, `0` hotspots, all 5 gate conditions `OK`). Later commits need a new check. [Pinned main analysis receipt](../runs/evidence/sonar-main.json)
 
 ### Prior run disclosures (kept separate, never concatenated)
@@ -41,7 +41,7 @@ AI tools used:
 - **Tirion** was used for substantive development attempts and supervised runtime patch proposals.
 - **OpenAI Codex** (Sol agents) collaborated on setup, review, validation, implementation, and recovery harness hardening.
 - **Google Antigravity** and **Gemini** helped with later development, SonarCloud CI verification, report polish, and troubleshooting.
-- **Claude Code** helped with handling model rate limits and outages, Linux support for the worker, extra date checks, worker feedback, their tests, and the date-library README walkthrough.
+- **Claude Code** helped with handling model rate limits and outages, Linux support for the worker, extra date checks, worker feedback, their tests, and the date-library README walkthrough. It also built the Docker demo, the MCP server and skill, and the GitHub checks, and helped make the demo video.
 
 [Sanitized development receipts](../runs/evidence/tirion-development.json), [Omega cookbook](https://github.com/future-agi/omega/tree/main/examples/cookbook)
 
@@ -51,10 +51,10 @@ Tirion's headless structured output let us check process status and preserve a n
 
 Omega's workflow and journal APIs let us demonstrate a fresh-process resume against a scripted provider and run separate live investigator and verifier executions. A concise guide to carrying durable workflow state, memory, and idempotent external effects across releases would help teams move from cookbook examples to a deployable job.
 
-## Submission items to confirm
+## Final checks
 
-- Merge the combined PR #6 and PR #7 work to `main` and make the repo public.
-- Re-check the [SonarQube Cloud project link](https://sonarcloud.io/project/overview?id=vinayaksonthalia_proofshift) on the exact submitted `main` revision.
-- Record and attach the video using the [demo script](DEMO.md) (≤3 min), then complete the sponsor feedback form.
+- The combined work is merged to `main`, and this repository is public.
+- The [SonarQube Cloud project](https://sonarcloud.io/project/overview?id=vinayaksonthalia_proofshift) must show a passing gate on the submitted `main` revision.
+- The demo video must be 3 minutes or less. The [demo script](DEMO.md) was the plan for it.
 
 The official event page lists the submission requirements and the three-minute video limit. [WeMakeDevs Night Shift](https://www.wemakedevs.org/hackathons/nightshift)

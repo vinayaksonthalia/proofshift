@@ -30,11 +30,28 @@ restartPid 77195  →  run_resumed → held_out_replay_verified → verifier_acc
                   →  verified: true · completedWorkRepeated: false · protectedPatchPreserved: true · exit 0
 ```
 
-### What ProofShift does NOT do
+### What FalseGreen does NOT do
 - **Never auto-merges** or opens upstream PRs — only fork-only draft PRs for human review.
 - **Never weakens quality gates** or uses `NOSONAR` suppressions; raw checkpoints stay immutable (`outcome: "deferred"` locally).
 - **Separates test-only vs refactor PRs** — the 4 `dayjs` PRs are pure test additions (`new_lines_to_cover: 0`), so SonarCloud proves exact-SHA analysis, `98.6%` imported LCOV, and `0` new issues rather than closing a complexity issue.
 - **Discloses quirks & earlier failed runs honestly** — `qwen/qwen3.8-27b` hit `1` `worker_failed` in the 6h run, `qualifying-6h-20261223` stopped early at `38.1 min` (Jest 22.4.4 bug fixed in `252e67a`), and earlier `datefns-*` runs had `0` `accept-tests` under rate limits. All AI authoring tools are credited below.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["SonarQube or<br/>SonarJS finding"] --> B["Change one line.<br/>Old tests still pass"]
+    B --> C["Omega investigator:<br/>worth a new test?"]
+    C --> D["Tirion writes<br/>the missing test"]
+    D --> E["FalseGreen runs it:<br/>fails on the change,<br/>passes on the original"]
+    E --> F["Omega verifier:<br/>accept or defer"]
+    F -- "accepted or deferred" --> G["Morning report"]
+    F -. "accepted, optional" .-> P["Draft PR on our fork,<br/>SonarQube gate"]
+    P -.-> G
+    G --> H(["A person decides"])
+```
+
+Every step is saved, so a killed run continues from the last saved step. If the evidence is not good enough at any step, the case is deferred and the report says why. The [architecture page](docs/ARCHITECTURE.md) has the full version.
 
 ## What the agents do
 
@@ -89,6 +106,8 @@ npm test
 npm run verify:evidence
 npm run verify:checkpoint
 ```
+
+On Linux, the full test suite also needs the [worker sandbox setup](#test-date-libraries-across-timezones). Our GitHub checks leave out the two test files that need it.
 
 `verify:evidence` validates all **`14/14`** sanitized receipts under `runs/evidence/` offline (no credentials needed). `verify:checkpoint` runs Omega with a scripted model, sends a real `SIGKILL`, and resumes in a fresh process.
 
@@ -171,7 +190,7 @@ Other AI tools used:
 
 - **OpenAI Codex** helped with setup, implementation, review, and validation.
 - **Google Antigravity** and **Gemini** helped with later development, SonarCloud CI verification, report polish, and troubleshooting.
-- **Claude Code** helped with the handling of model rate limits and outages, Linux support for the worker, extra date checks, worker feedback, their tests, and the date-library walkthrough.
+- **Claude Code** helped with the handling of model rate limits and outages, Linux support for the worker, extra date checks, worker feedback, their tests, and the date-library walkthrough. It also built the Docker demo, the MCP server and skill, and the GitHub checks, and helped make the demo video.
 
 FalseGreen also uses Future AGI's [Omega](https://github.com/future-agi/omega) packages for the investigator and verifier, and SonarQube Cloud for findings and quality gates.
 
