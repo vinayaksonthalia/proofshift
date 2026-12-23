@@ -20,9 +20,10 @@ This audit evaluates the actual, verified state of FalseGreen against the offici
 **Remaining weaknesses:**
 - **4 `iamkun/dayjs` PRs verified on SonarQube Cloud Free:** Public fork `vinayaksonthalia/dayjs` (`vinayaksonthalia_dayjs`, main branch `falsegreen/base-eafca5b` at `eafca5bd`) has baseline `98.6%` LCOV coverage (`analysisId: 798188e0-c017-484e-9ee8-407c0fb1420e`), and **all 4 fork-only draft PRs (`#1`–`#4`)** passed GitHub Actions, SonarCloud CE tasks (`SUCCESS`), exact-SHA PR analysis, `98.6%` LCOV coverage, `0` new violations, and **Quality Gate `OK`** (`runs/evidence/dayjs-sonarcloud-verified.json`). Pure-test-addition scope (`new_lines_to_cover: 0`) is honestly disclosed.
 - **PR #6 (`fix/linux-worker-tempdir`) integrated locally:** adds Linux confined `TMPDIR: home`, Groq strict `json_schema` response enforcement (`200 OK` / `validSchema: true` verified live across `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, and `qwen/qwen3.8-27b`), leak-free `src/challenger-feedback.ts`, expanded `differenceInDays` clock-unit probes, and abort-safe `60s` same-route rate-limit waits.
-- **1-command offline verifier (`npm run verify:evidence`):** in progress (`@verifier`, zero-dependency receipt integrity + tamper + secret/home-path check).
-- **Judge-first `README.md`:** in progress (`@workload-prep`, top-fold scoreboard, 4-file architecture map, `SIGKILL` timeline, and "What ProofShift does NOT do" section).
-- **Remaining pending Cloud PR evidence:** The `8` `date-fns` locally accepted wins and existing draft PRs `vinayaksonthalia/ms/pull/1` and `vinayaksonthalia/date-and-time/pull/1` still lack PR-specific SonarQube Cloud checks (`ms`/`date-and-time` code-refactor CI check in progress by `@worker-diag`).
+- **Public `date-and-time#1` source refactor verified on SonarQube Cloud Free:** `vinayaksonthalia/date-and-time` (`master` baseline `8ca4e2f`: `99.4%` LCOV, `4` open `typescript:S7767` incl. `AaKXKrRLn2ozlmCDaIxo` at `src/parser.ts:303`). Draft PR `#1` (`bc0ca89`) passed GH Actions + SonarCloud (**`gate: OK` `6/6`**, **`new_coverage: 100.0%`**, `99.4%` overall LCOV, **`0` PR `S7767`/total issues**, `2,509` tests). Master issue `AaKXKrRLn2ozlmCDaIxo` remains `OPEN` until merged and re-scanned on `master` (`runs/evidence/date-and-time-sonarcloud-verified.json`).
+- **1-command offline verifier (`npm run verify:evidence`):** **DONE locally** (`scripts/verify-evidence.mjs`, `test/verify-evidence.test.ts` `3/3` pass, updating to **`12/12`** receipts with `date-and-time-sonarcloud-verified.json`).
+- **Judge-first `README.md` & PR #6 merge:** **DONE locally** (`npm test` `131/131` pass, zero conflict markers, uncommitted).
+- **Remaining pending Cloud PR evidence:** Only the `8` `date-fns` locally accepted wins and `vinayaksonthalia/ms/pull/1` (test-only) still lack PR-specific SonarQube Cloud checks.
 - **3rd-tier fallback (`qwen/qwen3.8-27b`):** Hit `1` `worker_failed` in `qualifying-6h-v2-20261223`, then **succeeded and killed the mutation** on live failover attempt 3 during the fresh `demo:plug-test` rerun (`runs/evidence/plug-test-rerun-20261223.json`).
 
 ---
@@ -75,7 +76,7 @@ This audit evaluates the actual, verified state of FalseGreen against the offici
 - Standalone responsive HTML morning reports exist: preserved original (`runs/qualifying-6h-v2-20261223/morning-report.html`, SHA-256 `82d7f6dd4e0cda48a28887359a85af7c05eba1901f80e972da9ffb63e0bc268a`) and enhanced v2 highlight report (`runs/qualifying-6h-v2-report-v2.html`, `6.1 MB`, **DONE locally**; headless browser visual screenshot check in progress by `@workload-prep`).
 
 **Remaining open actions:**
-1. Finish PR #6 local merge verification (`npm test` + `npm run verify:evidence` + judge-first `README.md`) and `ms`/`date-and-time` refactor PR check.
+1. Verify `npm run verify:evidence` reports **`12/12`** PASS after `date-and-time-sonarcloud-verified.json` check lands.
 2. Reconcile any separate teammate 6h run artifacts.
 3. Review, commit, and push local updates (including PR #6 integration, `src/workflow.ts`, `src/report.ts`, tests, docs, sanitized receipts — `0` commits/pushes made yet).
 4. Toggle `vinayaksonthalia/proofshift` visibility from **`PRIVATE`** to public.

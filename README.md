@@ -2,14 +2,15 @@
 
 **What did your passing tests miss?**
 
-*6h 07m of continuous active autonomous work — not idle polling. 4 real repos, 17 passing-test blind spots caught (9 with receipts in this repo), 4 public SonarCloud-checked Day.js PRs (98.6% LCOV), live 3-tier failover, `SIGKILL` recovery, `$0.00` spent.*
+*6h 07m of continuous active autonomous work — not idle polling. 4 real repos, 17 passing-test blind spots caught (9 with receipts in this repo), 4 public SonarCloud-checked Day.js PRs (`98.6%` LCOV) + **`date-and-time#1` source refactor PR (`OK` 6/6, `100.0%` `new_coverage`, `0` PR `S7767` issues)**, live 3-tier failover, `SIGKILL` recovery, `$0.00` spent.*
 
 | Proof | Result | Evidence |
 | --- | --- | --- |
 | **6h+ qualifying campaign** | `6h 06m 34s` campaign (`6.30h` wall incl. baseline) · `22/22` done · `0` sleep events · `$0.00` | [qualifying-6h-v2-sanitized.json](runs/evidence/qualifying-6h-v2-sanitized.json) |
 | **Second 6h+ run (Linux)** | `6h 43m` · `20/47` done · `5` accepted (`3` new, Cloud pending) · one process | [qualifying-6h-linux.json](runs/evidence/qualifying-6h-linux.json) |
+| **Public `date-and-time` Draft PR #1 (refactor)** | SonarCloud PR gate **`OK` (`6/6`)** · **`100.0%` `new_coverage`** (`99.4%` LCOV) · **`0` PR `S7767`/total issues** · `2,509` tests *(master `AaKXKrRLn2ozlmCDaIxo` stays `OPEN` until merged)* | [date-and-time#1](https://github.com/vinayaksonthalia/date-and-time/pull/1) · [receipt](runs/evidence/date-and-time-sonarcloud-verified.json) |
 | **Public Day.js Draft PRs (`#1`–`#4`)** | All **4/4** SonarCloud PR gate **`OK`** · **`98.6%` LCOV** · `0` new violations (pure test additions) | [PR #1](https://github.com/vinayaksonthalia/dayjs/pull/1) · [PR #2](https://github.com/vinayaksonthalia/dayjs/pull/2) · [PR #3](https://github.com/vinayaksonthalia/dayjs/pull/3) · [PR #4](https://github.com/vinayaksonthalia/dayjs/pull/4) · [receipt](runs/evidence/dayjs-sonarcloud-verified.json) |
-| **Other target PRs & wins (`17` total with the 4 above)** | `8` `date-fns` (local accepted, Cloud pending, receipts not included here) · `3` more `dayjs` (local accepted, Cloud pending) · `1` `vercel/ms` · `1` `date-and-time` | [ms#1](https://github.com/vinayaksonthalia/ms/pull/1) ([receipt](runs/evidence/ms-millisecond.json)) · [date-and-time#1](https://github.com/vinayaksonthalia/date-and-time/pull/1) ([receipt](runs/evidence/date-compact-offset.json)) |
+| **Other target PRs & wins (`17` total with the PRs above)** | `8` `date-fns` (local accepted, Cloud pending, receipts not included here) · `3` more `dayjs` (local accepted, Cloud pending) · `1` `vercel/ms` | [ms#1](https://github.com/vinayaksonthalia/ms/pull/1) ([receipt](runs/evidence/ms-millisecond.json)) · [legacy date-compact-offset](runs/evidence/date-compact-offset.json) |
 | **Crash recovery + 3-tier failover** | Live `SIGKILL` resume (`completedWorkRepeated: false`) + `gpt-oss-20b → gpt-oss-120b → qwen3.8-27b` | [plug-test-rerun-20261223.json](runs/evidence/plug-test-rerun-20261223.json) · `npm run verify:evidence` |
 | **SonarQube Cloud `main` gate** | `OK` on `252e67a` · `0` open issues · `0` hotspots (that revision only; later commits need a new check) | [sonar-main.json](runs/evidence/sonar-main.json) · [SonarCloud](https://sonarcloud.io/project/overview?id=vinayaksonthalia_proofshift) |
 
@@ -56,7 +57,7 @@ npm run verify:evidence
 npm run verify:checkpoint
 ```
 
-`verify:evidence` validates all sanitized receipts under `runs/evidence/` offline (no credentials needed). `verify:checkpoint` runs Omega with a scripted model, sends a real `SIGKILL`, and resumes in a fresh process.
+`verify:evidence` validates all **`13/13`** sanitized receipts under `runs/evidence/` offline (no credentials needed). `verify:checkpoint` runs Omega with a scripted model, sends a real `SIGKILL`, and resumes in a fresh process.
 
 ## Investigate a real finding
 
