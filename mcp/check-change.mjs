@@ -1,8 +1,8 @@
 // Answers one question about any npm project: if this line broke, would the tests notice?
 import { execFile, spawn } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { promisify, stripVTControlCharacters } from "node:util";
 
 const RUN_TIMEOUT_MS = 120_000;
@@ -13,7 +13,22 @@ const run = promisify(execFile);
 async function projectFiles(root) {
   const args = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
   const { stdout } = await run("git", args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
-  return [...new Set(stdout.split("\0"))].filter(file => file && lstatSync(join(root, file), { throwIfNoEntry: false })?.isFile());
+  return [...new Set(stdout.split("\0"))].filter(file => file && !file.split("/").includes("node_modules") && lstatSync(join(root, file), { throwIfNoEntry: false })?.isFile());
+}
+
+function refuseLinkedPackages(root) {
+  // A package linked back into the project would load the unedited source and give a false "missed".
+  const modules = join(root, "node_modules");
+  if (!existsSync(modules)) return;
+  const names = readdirSync(modules).flatMap(name => name.startsWith("@") ? readdirSync(join(modules, name)).map(child => `${name}/${child}`) : [name]);
+  const realRoot = realpathSync(root);
+  for (const name of names) {
+    const path = join(modules, name);
+    if (!lstatSync(path).isSymbolicLink() || !existsSync(path)) continue;
+    const target = realpathSync(path);
+    const inside = target === realRoot || target.startsWith(realRoot + sep);
+    if (inside && !relative(realRoot, target).split(sep).includes("node_modules")) throw new Error(`node_modules/${name} links back into this project. Linked workspace packages are not supported yet, because the check would load the unedited source`);
+  }
 }
 
 function npmCommand() {
@@ -30,8 +45,17 @@ function testEnvironment() {
 }
 
 function stop(child) {
-  if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-  else process.kill(-child.pid, "SIGKILL");
+  if (process.platform === "win32") spawn(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+  else {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  // A helper that left the process group can hold the output open; stop waiting for it.
+  child.stdout.destroy();
+  child.stderr.destroy();
 }
 
 function runTests(copy, script) {
@@ -85,6 +109,8 @@ export async function checkChange(root, { file, before, after, script = "test" }
   const chosen = Object.keys(scripts).find(name => name === script);
   if (!chosen) throw new Error(`package.json has no script called "${script}"`);
   const changed = editedSource(readFileSync(join(root, target), "utf8"), before, after);
+
+  refuseLinkedPackages(root);
 
   const copy = mkdtempSync(join(tmpdir(), "falsegreen-check-"));
   try {

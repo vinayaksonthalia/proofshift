@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -87,6 +87,22 @@ test("refuses paths outside the project, ignored files, unclear edits and unknow
     assert.ok(error);
     assert.match(text, message);
   }
+});
+
+test("refuses linked workspace packages, which would load the unedited source", async t => {
+  const root = project();
+  mkdirSync(join(root, "packages", "core"), { recursive: true });
+  mkdirSync(join(root, "node_modules", "@app"));
+  symlinkSync(join(root, "packages", "core"), join(root, "node_modules", "@app", "core"), "junction");
+  const { error, text } = await (await connect(t, root))("check_change", change);
+  assert.ok(error);
+  assert.match(text, /@app\/core.*workspace/);
+});
+
+test("works when node_modules is not git-ignored", async t => {
+  const root = project();
+  writeFileSync(join(root, ".gitignore"), "");
+  assert.equal(JSON.parse((await (await connect(t, root))("check_change", change)).text).result, "missed");
 });
 
 test("lists its tools and serves the recorded evidence", async t => {

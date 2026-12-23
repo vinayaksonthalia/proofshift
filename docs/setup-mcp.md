@@ -77,6 +77,7 @@ Ask your assistant: *"Use FalseGreen to find a bug my tests would miss in `src/p
 ## Safety and limits
 
 - `check_change` does not edit your files. The copy leaves out git-ignored files such as `.env`, and it is deleted afterwards.
+- Projects with linked workspace packages (`node_modules` links back into the project) are refused, because the check would load the unedited source.
 - It runs your project's own test script with your permissions and environment, so use it only on code you trust. It is not a sandbox. `node_modules` is linked, not copied.
 - Tests that need git-ignored files or a `.git` folder will not pass in the copy. You get `tests_already_fail`.
 - Each test run may take up to two minutes. Many hosts have a shorter limit for one tool call.
