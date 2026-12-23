@@ -1,0 +1,4 @@
+services:
+  try-it:
+    build: .
+    network_mode: none
