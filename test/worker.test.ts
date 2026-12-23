@@ -417,6 +417,15 @@ test("supports ordered free fallback chains, rejects duplicates, and stops clean
     { ...qwen, fallback: gptOss, fallbacks: [gptOss] },
     [{ status: "failed", durationMs: 1000, reason: "provider_unavailable" }],
   ));
+
+  // Passing only a single receipt (the old workflow.ts bug) ping-pongs back to primary after #2 fails;
+  // passing the full receipt array must escalate cleanly model1 -> model2 -> model3 without ping-pong.
+  const groq120 = { provider: "groq" as const, model: "openai/gpt-oss-120b", apiKey: sentinel };
+  const threeTier = { ...gptOss, fallbacks: [groq120, qwen] };
+  assert.deepEqual(workerRouteForAttempt(threeTier, [
+    { status: "failed", durationMs: 1000, provider: gptOss.provider, model: gptOss.model, reason: "provider_unavailable" },
+    { status: "failed", durationMs: 1000, provider: groq120.provider, model: groq120.model, reason: "provider_unavailable" },
+  ]), qwen);
 });
 
 test("attaches sanitized policyReason on calendar assertion_policy_rejected without leaking raw answer", async context => {

@@ -4,24 +4,44 @@
 
 **What did your passing tests miss?**
 
-FalseGreen is an overnight test-strengthening team. An Omega investigator starts from a real SonarQube Cloud finding and reproduces a behavior change the existing tests let through. It hands the gap to Tirion to propose a regression test. A separate Omega verifier replays the experiment, checks the failure reason, and preserves the passing test on the original code. The morning report records the finding, mutant, tests, recovery, and the next review decision.
+FalseGreen is an overnight test-strengthening team. An Omega investigator starts from a real SonarQube Cloud or local SonarJS finding and reproduces a behavior change the existing tests let through. It hands the gap to Tirion to propose a regression test. A separate Omega verifier replays the experiment, checks the failure reason, and preserves the passing test on the original code. The morning report records the finding, mutant, tests, recovery, and the next review decision.
 
 ## Evidence available for review
 
-- A live `vercel/ms` millisecond investigation produced an independently verified regression test. Its hard-kill evidence records SIGKILL, a fresh process, an unchanged protected patch, and no repeated completed work. [Sanitized investigation and recovery receipt](../runs/evidence/ms-millisecond.json)
-- A tests-only draft was recorded for the millisecond candidate. Its checkpoint gives the exact published SHA. [Draft PR](https://github.com/vinayaksonthalia/ms/pull/1)
-- The live `date-and-time` compact positive-offset run passed local refactor verification. The remote receipt records the draft head and missing GitHub checks and Sonar PR tasks at the time of capture. [Sanitized verification receipt](../runs/evidence/date-compact-offset.json), [draft PR](https://github.com/vinayaksonthalia/date-and-time/pull/1)
-- The unchanged SonarQube Cloud gate passed on FalseGreen main revision `5606537`. Final submission needs a separate check against its exact main revision. [Pinned main analysis receipt](../runs/evidence/sonar-main.json)
-- The offline smoke test is independently reproducible with `npm run verify:checkpoint`.
+- **Single continuous 6-hour+ qualifying run (`qualifying-6h-v2-20261223`):** Ran **`6.11h` campaign / `6.30h` wall-clock including baseline** (`2026-12-23T01:27:49.680Z` → `07:34:23.835Z`, **`0` macOS sleep events**), completing **`22/22`** candidates at **`$0.00` spent** with live 3-tier Groq failover (`openai/gpt-oss-20b` → `openai/gpt-oss-120b` → `qwen/qwen3.8-27b`). Produced **4** newly verified `iamkun/dayjs` improvements (`duration-151-f365171fb5`, `duration-150-8b6316122e`, `utc-89-26d3671884`, `customparseformat-18-056ffb297d`), **all 4 now verified with SonarQube Cloud Free PR quality gate `OK` and `98.6%` imported LCOV coverage** on fork `vinayaksonthalia/dayjs` (`#1`–`#4`). Official IANA zone baselines passed `335/378` (`calendar`), `378/378` (`duration`), `378/378` (`utc`), and `378/378` (`customParseFormat`). [Sanitized 6-hour receipt](../runs/evidence/qualifying-6h-v2-sanitized.json), [dayjs SonarCloud PR receipt](../runs/evidence/dayjs-sonarcloud-verified.json)
+- **Cumulative verified improvements (`14` unique `accept-tests` across `4` repos):**
+  - `iamkun/dayjs`: **4** (from `qualifying-6h-v2-20261223`) — local verifier accepted **and Cloud PR gate `OK` (`98.6%` LCOV coverage, pure test additions)** on [PR #1](https://github.com/vinayaksonthalia/dayjs/pull/1), [PR #2](https://github.com/vinayaksonthalia/dayjs/pull/2), [PR #3](https://github.com/vinayaksonthalia/dayjs/pull/3), [PR #4](https://github.com/vinayaksonthalia/dayjs/pull/4)
+  - `date-fns`: **8** (`2` passed canaries + `6` from `falsegreen-nightshift-6h-run`) — local verifier accepted, **Cloud pending**
+  - `vercel/ms`: **1** (`drop-millisecond`) — [sanitized receipt](../runs/evidence/ms-millisecond.json), [draft PR](https://github.com/vinayaksonthalia/ms/pull/1) (0 GitHub checks / no PR Sonar task at capture)
+  - `date-and-time`: **1** (`compact-positive-offset`) — [sanitized receipt](../runs/evidence/date-compact-offset.json), [draft PR](https://github.com/vinayaksonthalia/date-and-time/pull/1) (0 GitHub checks / no PR Sonar task at capture)
+- **Hard-kill crash recovery & 3-tier failover:**
+  - Original live `SIGKILL` + fresh-process resume on `vercel/ms` (`runs/live-millisecond-plug/`, `verified: true`).
+  - Fresh live `demo:plug-test` rerun (`runs/verify-plug-rerun-20261223`, exit `0`, `1m39s`) verifying both the local `src/workflow.ts` 3-tier failover fix (`gpt-oss-20b` → `gpt-oss-120b` → `qwen/qwen3.8-27b` succeeded & killed) and `SIGKILL` recovery (`killPid: 76308` → `restartPid: 77195`, `completedWorkRepeated: false`, `protectedPatchPreserved: true`). [Sanitized rerun receipt](../runs/evidence/plug-test-rerun-20261223.json)
+  - Reproducible offline proofs: `npm run verify:evidence` and `npm run verify:checkpoint`.
+- **Date-library campaign & Linux/feedback hardening (PR #6 merged locally):** The date-library campaign covers `date-fns` and eight `day.js` plugins at pinned revisions, keeping candidates only when library tests miss the change and two independent checks catch it across up to 378 timezones. PR #6 (`fix/linux-worker-tempdir`, `2711728`) adds confined Linux `TMPDIR`, Groq strict `json_schema` output, leak-free worker miss feedback (`src/challenger-feedback.ts`), fixed-offset `differenceInDays` probes, and 60s `rate_limited` waits.
+- **Historical PR cleanup:** Private `vinayaksonthalia/proofshift` PRs `#1`, `#2`, and `#3` are **`CLOSED`** as superseded by `main` (`252e67a`).
+- **SonarQube Cloud `main` gate:** Passing (`OK`) on exact current `main` revision **`252e67a5f2a8dc417d3629b6acccf894e67eb0fc`** (`analysisId: 3f5d1456-1cb7-43c9-8e13-837a9382c833`, `2026-12-23T01:16:18+0000`, `0` open issues, `0` hotspots, all 5 gate conditions `OK`). Final submission needs a re-check after merging PR #6 and local edits. [Pinned main analysis receipt](../runs/evidence/sonar-main.json)
 
-- The date-library campaign covers date-fns and eight day.js plugins at pinned revisions. It keeps a candidate only when the library's own tests miss the change and two independent checks catch it, then verifies each new test in up to 378 timezones. Its findings come from Sonar's `eslint-plugin-sonarjs` rules run locally, so accepted results are local evidence with Cloud acceptance pending. [How it works](../README.md#test-date-libraries-across-timezones)
-- **Pending:** the timestamped log and results of the unattended six-hour campaign. No six-hour result is claimed until that log is added.
+### Prior run disclosures (kept separate, never concatenated)
 
-The tracked receipts are field-allowlisted extracts. Raw runs and provider sessions stay local.
+- `datefns-overnight-aggregate`: `189.7 min` (`3h 10m`), `68/68` done, `0` `accept-tests` (`53` rate limits).
+- `datefns-followup-aggregate`: `278.1 min` (`4h 38m`), `73/73` done, `0` `accept-tests` (`195` `worker_failed`, `18` `assertion_policy_rejected`, `3` blocked).
+- `falsegreen-nightshift-6h-run`: `167.0 min` (`2h 47m`), `20/20` done, `6` `accept-tests`.
+- `qualifying-6h-20261223`: stopped early at `38.1 min` (`2/24` done, `0` `accept-tests`) due to Jest 22.4.4 `failureDetails` compatibility bug; fixed in `252e67a` before launching `qualifying-6h-v2-20261223` (`109` excluded candidate IDs tracked in local exhaustion ledger).
+
+The tracked receipts are field-allowlisted extracts. Raw `runs/` logs and provider sessions stay local/gitignored.
 
 ## Credits and implementation record
 
-Vinayak Sonthalia is the repository owner. The project uses Sonar's Tirion and SonarQube Cloud, Future AGI's Omega packages, and the authorized `ms` and `date-and-time` targets. The local campaign also tests the open-source date-fns and day.js libraries; it does not publish to them. Codex Sol agents collaborated on setup, review, validation, and implementation. Tirion was used for substantive development attempts and supervised runtime patch proposals. When routes timed out or rate-limited, Sol also implemented changes directly, including the recovery harness hardening. Google Antigravity and Gemini helped with later development and troubleshooting. Claude Code helped with the handling of model rate limits and outages, Linux support for the worker, extra date checks, their tests, and the README. [Sanitized development receipts](../runs/evidence/tirion-development.json), [Omega cookbook](https://github.com/future-agi/omega/tree/main/examples/cookbook)
+Vinayak Sonthalia is the repository owner. The project uses Sonar's Tirion and SonarQube Cloud, Future AGI's Omega packages (`@future-agi/omega-core`, `@future-agi/omega-memory`, `@future-agi/omega-sdk`), and the authorized `ms` and `date-and-time` targets. The local campaign also tests open-source `date-fns` and `day.js`; it does not open upstream PRs (the 4 verified Day.js draft PRs are on fork `vinayaksonthalia/dayjs`).
+
+AI tools used:
+- **Tirion** was used for substantive development attempts and supervised runtime patch proposals.
+- **OpenAI Codex** (Sol agents) collaborated on setup, review, validation, implementation, and recovery harness hardening.
+- **Google Antigravity** and **Gemini** helped with later development, SonarCloud CI verification, report polish, and troubleshooting.
+- **Claude Code** helped with handling model rate limits and outages, Linux support for the worker, extra date checks, worker feedback, their tests, and the date-library README walkthrough.
+
+[Sanitized development receipts](../runs/evidence/tirion-development.json), [Omega cookbook](https://github.com/future-agi/omega/tree/main/examples/cookbook)
 
 ## Sponsor feedback draft
 
@@ -31,9 +51,8 @@ Omega's workflow and journal APIs let us demonstrate a fresh-process resume agai
 
 ## Submission items to confirm
 
-- Authorize making the GitHub submission repo public.
-- Attach the [SonarQube Cloud project link](https://sonarcloud.io/project/overview?id=vinayaksonthalia_proofshift) with a passing gate on the exact submitted main revision.
-- Attach timestamped, sanitized evidence of at least six hours of unattended productive execution during the event.
-- Record and attach the video using the [demo script](DEMO.md), then complete the sponsor feedback form.
+- Authorize committing/pushing local edits + PR #6 merge reconciliation to `main` and toggling the GitHub submission repo from `PRIVATE` to `PUBLIC`.
+- Re-check the [SonarQube Cloud project link](https://sonarcloud.io/project/overview?id=vinayaksonthalia_proofshift) on the exact submitted `main` revision.
+- Record and attach the video using the [demo script](DEMO.md) (≤3 min), then complete the sponsor feedback form.
 
 The official event page lists the submission requirements and the three-minute video limit. [WeMakeDevs Night Shift](https://www.wemakedevs.org/hackathons/nightshift)

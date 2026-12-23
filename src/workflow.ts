@@ -133,8 +133,15 @@ export async function runWorkflow(options: WorkflowOptions): Promise<Checkpoint>
             defer("challenger_attempts_exhausted");
             break;
           }
+          const previousWorkers = state.challengerAttempts
+            .map(item => item.worker)
+            .filter((worker): worker is NonNullable<typeof worker> => Boolean(worker));
+          const selectedRoute = workerRouteForAttempt(workerRoute, previousWorkers);
+          if (!selectedRoute) {
+            defer("All configured free worker routes unavailable.");
+            break;
+          }
           const attempt = { attempt: state.challengerAttempts.length + 1 } as Checkpoint["challengerAttempts"][number];
-          const selectedRoute = workerRouteForAttempt(workerRoute, state.challengerAttempts.at(-1)?.worker);
           state.challengerAttempts.push(attempt);
           run.save("challenge", "challenger_started", attempt.attempt);
           let patch: string | undefined;

@@ -107,7 +107,7 @@ test('distinguishes local-accepted-pending-Cloud, renders receipt metadata, matr
     }],
   };
   const single = renderMorningReport({ checkpoint: localAccepted });
-  assert.match(single, /Local tests accepted \(Cloud pending\)/);
+  assert.match(single, /Locally verified \(Cloud pending\)/);
   assert.match(single, /policy: held_out_overlap/);
   assert.match(single, /category: policy/);
   assert.match(single, /model: openai\/gpt-oss-20b/);
@@ -115,6 +115,23 @@ test('distinguishes local-accepted-pending-Cloud, renders receipt metadata, matr
   assert.match(single, /Chromium selectable profiles: <strong>60 of 66<\/strong>/);
   assert.match(single, /local notional estimate ≠ billed \$0 free-tier spend/);
 
+  const unverifiedDeferred = {
+    ...checkpoint,
+    outcome: 'deferred',
+    reason: 'Local challenger attempts exhausted.',
+    verifier: undefined,
+    challenger: undefined,
+    heldOut: undefined,
+    replay: undefined,
+    challengerAttempts: [{
+      attempt: 1,
+      worker: { status: 'failed', reason: 'provider_unavailable', model: 'openai/gpt-oss-20b', effectiveModel: 'openai/gpt-oss-20b' },
+    }, {
+      attempt: 2,
+      worker: { status: 'succeeded', model: 'openai/gpt-oss-120b', effectiveModel: 'openai/gpt-oss-120b' },
+    }],
+  };
+  const injectionPatch = `+</script><script>alert(1)</script>`;
   const campaign = renderCampaignReport({
     schemaVersion: 1,
     campaignId: 'camp-1',
@@ -122,20 +139,109 @@ test('distinguishes local-accepted-pending-Cloud, renders receipt metadata, matr
     startedAt: '2026-12-22T00:00:00.000Z',
     updatedAt: '2026-12-22T01:00:00.000Z',
     entries: [{
-      candidate: { targetId: 'date-fns', revision: sha, candidateId: 'cand-1' },
+      candidate: { targetId: 'dayjs', revision: sha, candidateId: 'cand-win' },
       directory: 'candidate-1',
       status: 'done',
       attempts: 1,
       retries: 0,
       outcome: 'deferred',
+    }, {
+      candidate: { targetId: 'date-fns', revision: sha, candidateId: 'cand-miss' },
+      directory: 'candidate-2',
+      status: 'done',
+      attempts: 2,
+      retries: 0,
+      outcome: 'deferred',
     }],
     events: [],
-  }, () => localAccepted as any);
-  assert.match(campaign, /<dt>Local tests accepted \(Cloud pending\)<\/dt><dd>1<\/dd>/);
+  },
+  entry => (entry.candidate.candidateId === 'cand-win' ? localAccepted : unverifiedDeferred) as any,
+  entry => (entry.candidateId === 'cand-win' ? target : undefined),
+  {
+    readPatch: entry => (entry.candidate.candidateId === 'cand-win' ? injectionPatch : undefined),
+    wallClockNote: '6.30h total wall clock incl. baseline',
+    preservationNote: 'Original morning-report.html preserved unchanged.',
+  });
+  assert.match(campaign, /<dt>Locally verified \(Cloud pending\)<\/dt><dd>1<\/dd>/);
+  assert.match(campaign, /<dt>Unsuccessful \/ Deferred<\/dt><dd>1<\/dd>/);
+  assert.match(campaign, /Locally verified discoveries \(1\) — Pending Cloud \/ SonarQube approval/);
+  assert.match(campaign, /Pending Cloud \/ SonarQube approval/);
+  assert.match(campaign, /6\.30h total wall clock incl\. baseline/);
+  assert.match(campaign, /Original morning-report\.html preserved unchanged\./);
+  assert.match(campaign, /1 candidates failed over across models/);
   assert.match(campaign, /Input tokens 1200 · Output tokens 80/);
-  assert.match(campaign, /local notional estimate ≠ billed \$0 free-tier spend/);
+  assert.match(campaign, /local notional estimate ≠ billed \$0\.00 free-tier spend/);
+  assert.match(campaign, /\.discovery-grid\{display:grid;grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(campaign, /\.discovery-card\{[^}]*min-width:0/);
+  assert.match(campaign, /\.compare>div\{min-width:0\}/);
+  assert.doesNotMatch(campaign, /<script\b/i);
+  assert.match(campaign, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   // Absent matrix metadata must not invent hardcoded counts.
   const plain = renderMorningReport({ checkpoint: { ...checkpoint, outcome: 'deferred' } });
   assert.doesNotMatch(plain, /Configured Node TZ labels/);
   assert.doesNotMatch(plain, /Chromium selectable profiles/);
+});
+
+test('renders verified Cloud PR gate OK badges safely and rejects invalid PR URLs', () => {
+  const localAccepted = {
+    runId: 'run-cloud',
+    candidateId: 'cand-cloud',
+    revision: sha,
+    stage: 'done',
+    outcome: 'deferred',
+    survivor: { verdict: 'survived', phaseResults: { baseline: [{ name: 'z', status: 'passed' }] } },
+    challenger: { mutation: { verdict: 'killed', phaseResults: { challenged: [{ name: 'z', status: 'assertion-failure' }], restored: [{ name: 'z', status: 'passed' }] } } },
+    heldOut: { verdict: 'killed' },
+    replay: { verdict: 'killed' },
+    verifier: { decision: 'accept-tests', reason: 'local_assertion_verified', model: 'gemma4:12b-mlx' },
+    investigator: { decision: 'strengthen', reason: 'relevant_survivor', model: 'gemma4:12b-mlx' },
+    challengerAttempts: [],
+  };
+  const state = {
+    version: 1,
+    startedAt: '2026-12-23T00:00:00.000Z',
+    updatedAt: '2026-12-23T01:00:00.000Z',
+    entries: [{
+      candidate: { targetId: 'dayjs', revision: sha, candidateId: 'cand-ok' },
+      directory: 'c1', status: 'done', attempts: 1, retries: 0, outcome: 'deferred',
+    }, {
+      candidate: { targetId: 'dayjs', revision: sha, candidateId: 'cand-badurl' },
+      directory: 'c2', status: 'done', attempts: 1, retries: 0, outcome: 'deferred',
+    }],
+    events: [],
+  } as any;
+  const html = renderCampaignReport(state, () => localAccepted as any, undefined, {
+    cloudVerifications: {
+      'dayjs:cand-ok': {
+        prUrl: 'https://github.com/vinayaksonthalia/dayjs/pull/1',
+        prNumber: 1,
+        headSha: '6c2abfbdef201702feb30186346e9c8d957c3a3f',
+        analysisId: '58ee9dc1-43d0-4d7b-8c3f-f2c1947cd15b',
+        taskId: 'AaKiBr5oEX0KKf2KHrRF',
+        gate: 'OK',
+        coverage: '98.6%',
+        newViolations: 0,
+        checksStatus: 'GH Actions success · SonarCloud success',
+        note: 'Pure test addition (new_lines_to_cover: 0).',
+      },
+      'dayjs:cand-badurl': {
+        prUrl: 'javascript:alert(1)',
+        prNumber: 2,
+        headSha: '5d5c932aa9b45a3b176edec030e0524bd79f3153',
+        analysisId: 'f0fcb00f-6ba2-40ec-bddb-15d323add7d4',
+        taskId: 'AaKiCJE9EX0KKf2KHrfK',
+        gate: 'OK',
+        coverage: '98.6%',
+        newViolations: 0,
+        checksStatus: 'GH Actions success',
+      },
+    },
+  });
+  assert.match(html, /<dt>Locally verified \+ Cloud PR OK<\/dt><dd>2<\/dd>/);
+  assert.match(html, /2 Cloud PR gate OK/);
+  assert.match(html, /href="https:\/\/github\.com\/vinayaksonthalia\/dayjs\/pull\/1"/);
+  assert.match(html, /58ee9dc1-43d0-4d7b-8c3f-f2c1947cd15b/);
+  assert.match(html, /Pure test addition/);
+  assert.doesNotMatch(html, /href="javascript:/i);
+  assert.match(html, /link rejected or invalid/);
 });
