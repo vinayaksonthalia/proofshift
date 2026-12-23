@@ -1,0 +1,10 @@
+# FalseGreen
+
+> Finds bugs that passing tests miss, then adds the missing test. Agents run on Omega, Tirion writes the tests, and SonarQube Cloud checks the pull requests.
+
+- [README](README.md): what it does, results and how to run it
+- [Repository map](docs/repo-map.md): build notes for agents and where to find things
+- [Use it on your own project](docs/setup-mcp.md): MCP server and skill setup
+- [Architecture](docs/ARCHITECTURE.md): verification and recovery
+- [Evidence](runs/evidence/README.md): recorded runs, checked with `npm run verify:evidence`
+- [Troubleshooting](docs/TROUBLESHOOTING.md): campaign format and common failures
