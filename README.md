@@ -66,14 +66,14 @@ Install [Tirion](https://github.com/tirioncode/tirion), pnpm for the `ms` target
 The bundled target configs pin [vercel/ms](configs/ms.json) and [date-and-time](configs/date-and-time.json), alongside local pinned adapters for `date-fns` (`src/datefns-audit.ts`, `src/datefns-tz-audit.ts`) and `iamkun/dayjs` (`src/dayjs-audit.ts`). For the `ms` millisecond case:
 
 ```sh
-git clone https://github.com/vercel/ms.git ../falsegreen-ms
-git -C ../falsegreen-ms checkout --detach 4ff48cec099f0514c3e9bbca18706c9c21122bfb
-npm run investigate -- --repo ../falsegreen-ms --target ms \
+git clone https://github.com/vercel/ms.git runs/target/ms
+git -C runs/target/ms checkout --detach 4ff48cec099f0514c3e9bbca18706c9c21122bfb
+npm run investigate -- --repo runs/target/ms --target ms \
   --candidate drop-millisecond --run runs/ms-millisecond
 node scripts/render-report.mjs runs/ms-millisecond
 ```
 
-Use the same target, candidate, and run directory to resume. Open `runs/ms-millisecond/morning-report.html` after rendering. The report links each outcome to the recorded finding, mutation, test runs, and available review evidence.
+Keep the clone inside this repository: FalseGreen refuses to run Git in folders outside it. `runs/` is git-ignored. Use the same target, candidate, and run directory to resume. Open `runs/ms-millisecond/morning-report.html` after rendering. The report links each outcome to the recorded finding, mutation, test runs, and available review evidence.
 
 | Outcome | Meaning |
 | --- | --- |

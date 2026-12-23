@@ -2,14 +2,14 @@
 
 ## Run an ordered campaign
 
-Save a local manifest such as `campaign.json`. Each target needs a matching Sonar project and issue. The repository path is relative to the manifest.
+Save a local manifest such as `campaign.json`. Each target needs a matching Sonar project and issue. The repository path is relative to the manifest, and the clone must be inside this repository.
 
 ```json
 {
   "targets": [
     {
       "id": "ms",
-      "repositoryPath": "../falsegreen-ms",
+      "repositoryPath": "runs/target/ms",
       "projectKey": "your-ms-sonar-project",
       "sonarBranch": "main",
       "candidates": [
