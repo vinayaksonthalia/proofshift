@@ -28,13 +28,17 @@ function mutateJson(dir, fileName, mutator) {
 test("verify-evidence passes cleanly on real runs/evidence", () => {
   const res = runScript([]);
   assert.equal(res.status, 0, res.stderr + res.stdout);
-  assert.match(res.stdout, /11\/11 evidence files passed/);
+  assert.match(res.stdout, /12\/12 evidence files passed/);
+  assert.match(res.stdout, /date-and-time-sonarcloud-verified\.json\s+PASS\s+PR #1 OK \(6\/6\) · 100% new LCOV · 0 S7767/);
 });
 
 test("verify-evidence rejects tampered gate, blank analysisId, repeated work, short duration, and leaks", t => {
   const cases = [
     ["sonar-main.json", d => { d.gate = "ERROR"; }, /gate is ERROR/],
     ["dayjs-sonarcloud-verified.json", d => { d.pullRequests[0].analysisId = ""; }, /blank analysisId for #1/],
+    ["date-and-time-sonarcloud-verified.json", d => { d.pullRequest.newCoverage = 50; }, /newCoverage=50/],
+    ["date-and-time-sonarcloud-verified.json", d => { d.pullRequest.prS7767Issues = 1; }, /prS7767Issues=1/],
+    ["date-and-time-sonarcloud-verified.json", d => { d.pullRequest.gate = "ERROR"; }, /PR gate=ERROR/],
     ["plug-test-rerun-20261223.json", d => { d.recovery.completedWorkRepeated = true; }, /completedWorkRepeated must be false/],
     ["qualifying-6h-v2-sanitized.json", d => { d.duration.campaignElapsedMinutes = 120; }, /campaignElapsedMinutes=120/],
     ["sonar-main.json", d => { d.note = "/Users/example/secret"; }, /hygiene violation \(home_path\)/],

@@ -156,6 +156,32 @@ function verifyEvidence(dir) {
     return `SIGKILL ${rec.killPid}->${rec.restartPid} · 3-tier failover · ${d.verdicts?.outcome}`;
   });
 
+  runCheck("date-and-time-sonarcloud-verified.json", d => {
+    check(d.repository === "https://github.com/vinayaksonthalia/date-and-time", "date-and-time-sonarcloud-verified.json: unexpected repository", failures);
+    check(d.upstreamModified === false, "date-and-time-sonarcloud-verified.json: upstreamModified must be false", failures);
+    check(d.costUsd === 0, "date-and-time-sonarcloud-verified.json: costUsd must be 0", failures);
+    const base = d.baseline ?? {};
+    check(SHA40.test(base.commitSha ?? ""), "date-and-time-sonarcloud-verified.json: invalid baseline commitSha", failures);
+    check(hasNonEmptyString(base.taskId), "date-and-time-sonarcloud-verified.json: blank baseline taskId", failures);
+    check(hasNonEmptyString(base.analysisId), "date-and-time-sonarcloud-verified.json: blank baseline analysisId", failures);
+    check(base.gate === "OK", `date-and-time-sonarcloud-verified.json: baseline gate=${base.gate}`, failures);
+    check(base.openTargetRule === "typescript:S7767", `date-and-time-sonarcloud-verified.json: openTargetRule=${base.openTargetRule}`, failures);
+    check(typeof base.coverage === "number" && base.coverage >= 0, "date-and-time-sonarcloud-verified.json: invalid baseline coverage", failures);
+    const pr = d.pullRequest ?? {};
+    check(pr.prUrl === "https://github.com/vinayaksonthalia/date-and-time/pull/1", "date-and-time-sonarcloud-verified.json: unexpected prUrl", failures);
+    check(SHA40.test(pr.headSha ?? ""), "date-and-time-sonarcloud-verified.json: invalid PR headSha", failures);
+    check(hasNonEmptyString(pr.taskId), "date-and-time-sonarcloud-verified.json: blank PR taskId", failures);
+    check(hasNonEmptyString(pr.pullRequestId), "date-and-time-sonarcloud-verified.json: blank pullRequestId", failures);
+    check(pr.gate === "OK", `date-and-time-sonarcloud-verified.json: PR gate=${pr.gate}`, failures);
+    check(pr.conditionsPassed === 6 && pr.conditionsTotal === 6, "date-and-time-sonarcloud-verified.json: expected 6/6 conditions passed", failures);
+    check(pr.newCoverage === 100, `date-and-time-sonarcloud-verified.json: newCoverage=${pr.newCoverage}`, failures);
+    check(pr.newViolations === 0, `date-and-time-sonarcloud-verified.json: newViolations=${pr.newViolations}`, failures);
+    check(pr.prIssuesTotal === 0, `date-and-time-sonarcloud-verified.json: prIssuesTotal=${pr.prIssuesTotal}`, failures);
+    check(pr.prS7767Issues === 0, `date-and-time-sonarcloud-verified.json: prS7767Issues=${pr.prS7767Issues}`, failures);
+    check(hasNonEmptyString(pr.scopeNote), "date-and-time-sonarcloud-verified.json: missing scopeNote", failures);
+    return `PR #1 OK (6/6) · ${pr.newCoverage}% new LCOV · 0 S7767`;
+  });
+
   const legacySchemas = [
     ["ms-millisecond.json", ["target", "candidate", "revision", "outcome", "sonarBaseline", "recovery"]],
     ["date-compact-offset.json", ["target", "candidate", "revision", "outcome", "sonarBaseline", "refactor"]],

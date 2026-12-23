@@ -4,6 +4,7 @@ These field-allowlisted extracts come from live runs or the SonarQube Cloud API.
 
 | Receipt | What it records |
 | --- | --- |
+| [date-and-time SonarCloud PR verification](date-and-time-sonarcloud-verified.json) | Public fork `vinayaksonthalia/date-and-time` baseline (`99.4%` LCOV) and **Draft PR #1** (`bc0ca89`, real `src/parser.ts:303` refactor + test): **`gate: OK` (`6/6`), `100.0%` `new_coverage`, `0` PR `S7767`/total issues, `2,509` tests** (`AaKXKrRLn2ozlmCDaIxo` stays `OPEN` on `master` until merged). |
 | [dayjs SonarCloud PR verification](dayjs-sonarcloud-verified.json) | Public fork `vinayaksonthalia/dayjs` baseline (`98.6%` LCOV coverage) and all **4** fork-only draft PRs (`#1`–`#4`) passing SonarQube Cloud Free quality gates (`OK`, `0` new violations, exact head SHAs & `analysisId`s). |
 | [Fresh plug-test recovery rerun](plug-test-rerun-20261223.json) | Live `demo:plug-test` rerun on isolated `vercel/ms` clone with local 3-tier failover fix (`gpt-oss-20b` → `gpt-oss-120b` → `qwen/qwen3.8-27b`), `SIGKILL` hard-kill, and fresh-process resume (`verified: true`, zero repeated work). |
 | [Qualifying 6h+ campaign](qualifying-6h-v2-sanitized.json) | Single continuous `6.11h` campaign (`6.30h` wall-clock including baseline, `0` macOS sleep events) completing `22/22` candidates at `$0.00` spend with live 3-tier Groq failover and `4` locally accepted `iamkun/dayjs` regression tests (now also Cloud PR gate `OK`). |
