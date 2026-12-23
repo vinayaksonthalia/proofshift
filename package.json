@@ -2,6 +2,16 @@
   "name": "falsegreen",
   "version": "1.0.0",
   "description": "Overnight test strengthening and verified refactoring with Omega and Tirion",
+  "bin": {
+    "falsegreen": "bin/falsegreen.mjs"
+  },
+  "files": [
+    "bin",
+    "mcp",
+    "scripts/verify-evidence.mjs",
+    "runs/evidence",
+    "skills"
+  ],
   "scripts": {
     "verify:checkpoint": "node scripts/smoke-checkpoint.mjs",
     "verify:evidence": "node scripts/verify-evidence.mjs",
@@ -9,7 +19,8 @@
     "test": "node --test test/*.test.ts",
     "investigate": "node --env-file-if-exists=.env src/cli.ts",
     "campaign": "node --env-file-if-exists=.env src/campaign-cli.ts",
-    "calendar:audit": "node --env-file-if-exists=.env src/calendar-audit.ts"
+    "calendar:audit": "node --env-file-if-exists=.env src/calendar-audit.ts",
+    "mcp": "node bin/falsegreen.mjs mcp"
   },
   "repository": {
     "type": "git",
@@ -31,6 +42,8 @@
     "@future-agi/omega-core": "1.8.3",
     "@future-agi/omega-memory": "1.8.3",
     "@future-agi/omega-sdk": "1.8.3",
-    "acorn": "8.15.0"
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "acorn": "8.15.0",
+    "zod": "4.6.7"
   }
 }

@@ -46,6 +46,8 @@ restartPid 77195  →  run_resumed → held_out_replay_verified → verifier_acc
 
 The agents propose and review. FalseGreen's own code runs the tests: a new test must pass on the original code and fail at the intended assertion on the changed code. Each step is checkpointed, so a stopped run resumes from its last saved step.
 
+In the morning you get [a report](docs/morning-report.md) that lists what was accepted, what was not, and why.
+
 ## Try it with Docker
 
 You need only Git and Docker. No keys, no accounts, and no model calls:
@@ -63,6 +65,19 @@ The first run builds the image, which takes a minute or two. The demo then runs 
 3. **The evidence.** It checks all `14` files in `runs/evidence/` offline.
 
 This replays a recorded find. To run the agents on a new case, see [Investigate a real finding](#investigate-a-real-finding).
+
+## Use it on your own project
+
+Let your AI assistant check your npm project for bugs its tests would miss. No extra API key is needed. In Claude Code:
+
+```text
+/plugin marketplace add vinayaksonthalia/proofshift
+/plugin install falsegreen@falsegreen
+```
+
+Then ask: *"Use FalseGreen to find a bug my tests would miss."* Your assistant picks a small change, and FalseGreen runs your tests with it on a temporary copy. If they still pass, you have found a blind spot.
+
+Codex, Cursor, OpenCode and other MCP hosts can use the same server: see [the setup guide](docs/setup-mcp.md). This checks one change at a time with your own assistant. It does not run the overnight Omega and Tirion campaign described below.
 
 ## Try it locally
 

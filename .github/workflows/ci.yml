@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      # worker.test.ts and local-investigation.test.ts start the confined Linux worker,
+      # which does not start on this runner. Run "npm test" locally for the full suite.
+      - name: Tests that do not need the worker sandbox
+        run: node --test $(ls test/*.test.ts | grep -vE '/(worker|local-investigation)\.test\.ts$')
+      - run: npm run verify:evidence
+      - run: npm run verify:checkpoint
+
+  docker-demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose run --rm try-it
