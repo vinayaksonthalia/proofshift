@@ -1,0 +1,14 @@
+{
+  "name": "falsegreen",
+  "description": "Finds bugs your passing tests would miss, and helps you add the missing tests.",
+  "version": "1.0.0",
+  "author": { "name": "FalseGreen" },
+  "repository": "https://github.com/vinayaksonthalia/proofshift",
+  "license": "ISC",
+  "mcpServers": {
+    "falsegreen": {
+      "command": "npx",
+      "args": ["-y", "github:vinayaksonthalia/proofshift", "mcp"]
+    }
+  }
+}

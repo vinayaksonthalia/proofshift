@@ -1,0 +1,12 @@
+{
+  "name": "falsegreen",
+  "description": "FalseGreen: what did your passing tests miss?",
+  "owner": { "name": "FalseGreen" },
+  "plugins": [
+    {
+      "name": "falsegreen",
+      "source": "./",
+      "description": "Finds bugs your passing tests would miss, and helps you add the missing tests."
+    }
+  ]
+}
