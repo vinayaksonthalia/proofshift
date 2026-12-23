@@ -55,7 +55,37 @@ test('a fresh Omega decision consumes only its independently chosen compact evid
   assert.ok(decision.includes(source.source));
   assert.ok(!decision.includes('execution-only-context') && !decision.includes('finding-only-context'));
   assert.ok(requests.every(({ body }) => !JSON.stringify(body).includes('tool_calls')));
-  assert.ok(requests.every(({ body }) => !('response_format' in body) && body.reasoning_effort === 'low'));
+  assert.ok(requests.every(({ body }) => body.reasoning_effort === 'low'));
+});
+
+test('Groq answers are held to the same strict schema and key guidance as local answers', async context => {
+  const { requests, runDir, fetch } = fixture(context, [
+    { text: '{"section":"source"}' }, { text: '{"decision":"defer","reason":"contract_unclear"}' },
+  ]);
+  const receipt = await runEngineer({ runDir, fetch, role: 'investigator', route: primary, evidence: facts, evidenceSections });
+  assert.equal(receipt.reason, 'contract_unclear');
+  const formats = requests.map(({ body }) => body.response_format as { type: string; json_schema: {
+    strict: boolean; schema: { required: string[]; additionalProperties: boolean; properties: Record<string, { enum: string[] }> };
+  } });
+  assert.ok(formats.every(format => format.type === 'json_schema' && format.json_schema.strict));
+  assert.deepEqual(formats.map(format => format.json_schema.schema.required), [['section'], ['decision', 'reason']]);
+  assert.deepEqual(formats[0].json_schema.schema.properties.section.enum, ['finding', 'execution', 'source']);
+  assert.ok(formats.every(format => format.json_schema.schema.additionalProperties === false));
+  assert.ok(formats[1].json_schema.schema.properties.decision.enum.includes('defer'));
+  assert.ok(JSON.stringify(requests[0].body.messages).includes('The JSON key is the literal word'));
+  assert.ok(JSON.stringify(requests[1].body.messages).includes('Use the literal keys'));
+  // Groq reasoning models keep their own token budget: a 96-token cap would cut the answer off.
+  assert.ok(requests.every(({ body }) => body.max_tokens === 512 && !('temperature' in body) && body.reasoning_effort === 'low'));
+});
+
+test('OpenRouter requests keep the prompt-only answer format', async context => {
+  const { requests, runDir, fetch } = fixture(context, [
+    { text: '{"section":"source"}' }, { text: '{"decision":"defer","reason":"contract_unclear"}' },
+  ]);
+  await runEngineer({ runDir, fetch, role: 'investigator', route: fallback, evidence: facts, evidenceSections });
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every(({ body }) => !('response_format' in body)));
+  assert.ok(requests.every(({ body }) => !/literal (word|keys)/.test(JSON.stringify(body.messages))));
 });
 
 test('provider refusal after selection retries only the decision on an explicit free route', async context => {
@@ -70,6 +100,7 @@ test('provider refusal after selection retries only the decision on an explicit 
   assert.equal(receipt.fallbackFrom?.reason, 'provider_rate_limited');
   assert.equal(receipt.steps?.[1].httpStatus, 429);
   assert.ok(requests[2].url.includes('openrouter.ai'));
+  assert.ok(!('response_format' in requests[2].body));
   assert.ok(JSON.stringify(requests[2].body).includes('execution-only-context'));
   assert.ok(!JSON.stringify(receipt).includes('private-response-sentinel'));
   assert.ok(!JSON.stringify(receipt).includes('fake-fallback-sentinel'));
@@ -179,7 +210,7 @@ test('compact summary conveys 378 timezone outcomes without sending per-zone rec
   assert.ok(!content.includes('zone-377'));
 });
 
-test('the local agent requests bounded literal JSON while hosted transport remains unchanged', async context => {
+test('the local agent requests bounded literal JSON with its own token and reasoning limits', async context => {
   const { requests, runDir, fetch } = fixture(context, [
     { text: '{"section":"source"}' },
     { text: '{"decision":"strengthen","reason":"relevant_survivor"}' },

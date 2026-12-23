@@ -188,6 +188,18 @@ export function workerRouteForAttempt(
   return matched ? authorizedFallbackChain(route).find(fb => routeKey(fb) === routeKey(matched)) : route;
 }
 
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const MAX_SAME_ROUTE_WAIT_MS = 65_000;
+
+/** How long to wait before retrying the route that just failed. Other routes have their own limits. */
+export function workerRetryDelayMs(route: TirionRoute, previous?: TirionReceipt): number {
+  if (previous?.reason !== "provider_unavailable" ||
+      previous.provider !== route.provider || previous.model !== route.model) return 0;
+  // Providers do not always say when a per-minute limit clears.
+  const waitMs = previous.retryAfterMs ?? (previous.errorCategory === "rate_limited" ? RATE_LIMIT_WINDOW_MS : 0);
+  return Math.min(waitMs, MAX_SAME_ROUTE_WAIT_MS);
+}
+
 interface ValidationResult {
   root: string;
   home: string;
@@ -234,6 +246,8 @@ function validate(options: TirionOptions): ValidationResult {
   const env: Record<string, string> = {
     HOME: home,
     TIRION_HOME: home,
+    // The sandbox makes only the workspace and this home writable.
+    TMPDIR: home,
   };
   if (!requiresKey) env.TIRION_OFFLINE = "1";
   if (requiresKey) {

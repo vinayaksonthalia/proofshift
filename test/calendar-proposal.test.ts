@@ -249,3 +249,12 @@ test('buildDateChallengerPrompt explicitly lists milliseconds projection and san
   }, { ruleId: 'sonarjs/cognitive-complexity', line: 44 }, 'raw-secret-sentinel');
   assert.ok(!injected.includes('raw-secret-sentinel'));
 });
+
+test('the date prompt asks for a distinguishing input and carries earlier misses', () => {
+  const context = { path: 'src/x.ts', apis: ['differenceInDays'], localeLookup: false, dateFns: { helpers: ['differenceInDays'] }, dateFnsTz: false,
+    mutation: { before: 'a < b', after: 'a <= b' }, source: 'src', contract: 'contract', tests: 'tests' } as unknown as Parameters<typeof buildDateChallengerPrompt>[0];
+  const first = buildDateChallengerPrompt(context, {});
+  assert.match(first, /original and changed code return different results/);
+  assert.ok(!first.includes('earlier-miss'));
+  assert.ok(buildDateChallengerPrompt(context, {}, undefined, ['earlier-miss']).includes('earlier-miss'));
+});

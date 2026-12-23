@@ -1,21 +1,19 @@
 # Demo script
 
-Target length 2:50. Record the real artifacts at the observed revision. Keep credentials and raw sessions off screen.
+Target length **2:45** (≤3-minute hackathon limit). Record real artifacts at the observed revision. Keep credentials and raw sessions off screen.
 
 | Time | Show | Narration |
 | --- | --- | --- |
-| 0:00–0:18 | Open on the live morning report. Show the Sonar-origin finding and the tests-improved verdict. | “What did your passing tests miss? FalseGreen found a millisecond parsing behavior the green suite never checked.” |
-| 0:18–0:42 | Show the pinned checkout and the before and after test results. | “The original suite passed on both the original code and the mutant. Tirion's regression passes on the original code and fails at the intended assertion on the mutant.” |
-| 0:42–1:07 | Show a genuine sanitized Tirion development receipt, then the runtime worker receipt. Keep the actual outcome visible in both. | “Tirion was used during project development. The development receipt shows where a route stopped. At runtime, Omega hands scoped proposals to Tirion and accepts them only after the test evidence checks out.” |
-| 1:07–1:30 | Show the separate investigator and verifier receipts and the held-out replay. | “The verifier sees a separate replay and checks the protected patch independently.” |
-| 1:30–2:05 | Show the live plug-test recording or its evidence beside the scripted smoke command. Highlight the old and new PIDs, SIGKILL, and resumed events. | “We kill the worker after the challenger is checkpointed. A fresh process resumes and completes verification with the same patch, without repeating the completed investigation.” |
-| 2:05–2:30 | Show the tests-only draft and the separate refactor result, using the actual quality gate status. | “This draft contains the verified regression. A refactor needs independent local evidence plus Sonar analysis tied to the current draft head.” |
-| 2:30–2:50 | Return to the morning report and the action it leaves the reviewer. | “In the morning, the reviewer sees what passed, what remains pending, and the evidence for each decision.” |
+| 0:00–0:20 | Hook on `duration-151-f365171fb5` (`iamkun/dayjs`): existing `30/30` tests pass, yet dropping the negative sign on `dayjs.duration(-1, 'day').toISOString()` escapes undetected. | “Passing tests lie. Day.js’s suite went 30 for 30 green — and still missed a dropped negative sign. FalseGreen finds those blind spots overnight.” |
+| 0:20–0:55 | Open `runs/qualifying-6h-v2-report-v2.html`. Highlight **two separate >6h runs (never summed)**: Linux container **`6h 43m`** (`20/47`, `23.9m` max gap, `5` wins incl. `3` new) and macOS **`6h 07m`** (`22/22` finished, `276` events, `0` sleep events, `59` attempts, cross-vendor `gemma4:12b-mlx` verifier, `4/4` `dayjs` Cloud PRs `OK`, `$0.00`). | “Two separate continuous runs over six hours — Linux for 6h 43m and macOS for 6h 07m finishing 22 of 22 — both with step-by-step timestamped logs at zero dollars spent.” |
+| 0:55–1:30 | Terminal proofs: run `npm run verify:evidence` (offline receipt tamper/hygiene check) and `npm run verify:checkpoint` (scripted `SIGKILL` recovery), beside `runs/evidence/plug-test-rerun-20261223.json` (`killPid 76308 → SIGKILL → restartPid 77195`, `completedWorkRepeated: false`, `protectedPatchPreserved: true`, live 3-tier failover `gpt-oss-20b → gpt-oss-120b → qwen/qwen3.8-27b`). | “One command verifies every sanitized receipt offline. And when we hard-kill the worker with SIGKILL, a fresh process resumes from the checkpoint without repeating completed work.” |
+| 1:30–2:15 | Show public **`vinayaksonthalia/date-and-time` Draft PR #1** (`bc0ca89`, real `src/parser.ts:303` refactor + test: **`OK` `6/6`, `100.0%` `new_coverage`, `99.4%` LCOV, `0` PR `S7767`/total issues, `2,509` tests** — noting `master` issue stays `OPEN` until merged) alongside **`vinayaksonthalia/dayjs` Draft PRs `#1`–`#4`** (**`OK`**, **`98.6%` LCOV**, `0` new violations). | “Date-and-time PR #1 is a real source refactor with 100% new-code coverage and zero S7767 or total issues on the PR — and all four Day.js regression PRs pass SonarQube Cloud with 98.6% imported LCOV coverage.” |
+| 2:15–2:45 | Show **`vinayaksonthalia/proofshift` `main` SonarQube Cloud gate** (`0` open issues, `0` hotspots), **`$0.00` total spend**, and our honest scope close (never auto-merges, never weakens gates, discloses prior failed runs & AI tools). | “Zero open issues on main, zero dollars spent, zero weakened gates — just evidence-backed draft PRs ready for a human reviewer in the morning.” |
 
-Use the original live recovery artifacts under `runs/live-millisecond-plug/` if available. For a new live recording against the configured `ms` target, choose a fresh directory:
+Use the original live recovery artifacts under `runs/live-millisecond-plug/` or `runs/verify-plug-rerun-20261223/` if available. For a fresh live recording against a pinned `vercel/ms` clone:
 
 ```sh
 npm run demo:plug-test -- --repo ../falsegreen-ms --candidate drop-millisecond --run runs/demo-plug
 ```
 
-Use `npm run verify:checkpoint` for a deterministic local recording of the Omega crash and handoff. Label its provider scripted. Show a six-hour campaign or a passing main gate only if the final timestamped receipts establish those results.
+Use `npm run verify:checkpoint` for a deterministic local recording of the Omega crash and handoff (label its provider scripted), and `npm run verify:evidence` to validate all sanitized receipts offline.

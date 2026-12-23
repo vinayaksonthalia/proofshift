@@ -1,6 +1,6 @@
 # Architecture
 
-FalseGreen binds each investigation to a checked-in target config, Git revision, mutation, and SonarQube Cloud finding. The `ms` and `date-and-time` configs define the source and test scope.
+FalseGreen binds each investigation to a checked-in target config, Git revision, mutation, and SonarQube Cloud finding. The `ms` and `date-and-time` configs define the source and test scope; local pinned adapters in `src/datefns-audit.ts`, `src/datefns-tz-audit.ts`, and `src/dayjs-audit.ts` extend screening and up-to-378-zone replay across `date-fns` and `iamkun/dayjs` using local `eslint-plugin-sonarjs` findings.
 
 ```mermaid
 flowchart TD
@@ -20,6 +20,6 @@ flowchart TD
 ```
 
 - The investigator receives the Sonar finding and the public mutation witness. The verifier receives replay evidence in a separate Omega execution. The deterministic checks bind a test failure to its registered assertion and preserve the verified patch by digest.
-- Tirion runs headless with an allowlisted provider route, a temporary settings directory, a bounded attempt budget, and constrained tool access. The workflow records structured receipts. The optional `--memory` path stores Omega memory on disk.
+- Tirion runs headless with an allowlisted zero-cost provider route, an ordered multi-tier failover chain (`src/worker.ts`, full `previousWorkers` escalation in `src/workflow.ts` and `src/local-investigation.ts`), a confined temporary settings directory (`TMPDIR` pinned to `tirionHome`), a bounded attempt budget, and constrained tool access. The workflow records structured receipts. The optional `--memory` path stores Omega memory on disk.
 - The run directory holds an identity-bound checkpoint, a process lock, and timestamped events. A restarted worker reopens the checkpoint and verifies stored patch digests. The campaign keeps a separate queue checkpoint and reconciles completed child runs into its aggregate report.
 - Publication targets a configured fork. A resumed request reconciles its deterministic branch and draft before creating anything. Candidate acceptance requires the expected GitHub check app, current PR head, Sonar task, analyzed SHA, and passing gate to agree.

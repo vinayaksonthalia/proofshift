@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { runTirion, workerRouteForAttempt, assertFreeRoute } from "../src/worker.ts";
+import { runTirion, workerRouteForAttempt, assertFreeRoute, workerRetryDelayMs } from "../src/worker.ts";
 
 const sentinel = "fixture-credential-must-not-appear";
 const validReceipt = {
@@ -42,6 +42,7 @@ if (Object.entries(expected).some(([option, value]) => args[args.indexOf(option)
     readFileSync(0, 'utf8') !== ${JSON.stringify(prompt)} ||
     cwd() !== ${JSON.stringify(workspacePath)} ||
     env.TIRION_HOME !== ${JSON.stringify(tirionHome)} ||
+    env.TMPDIR !== ${JSON.stringify(tirionHome)} ||
     env.TIRION_OFFLINE !== "1" ||
     env.FALSEGREEN_TEST_CREDENTIAL !== undefined) process.exit(76);
 console.error(${JSON.stringify(sentinel)});
@@ -416,6 +417,15 @@ test("supports ordered free fallback chains, rejects duplicates, and stops clean
     { ...qwen, fallback: gptOss, fallbacks: [gptOss] },
     [{ status: "failed", durationMs: 1000, reason: "provider_unavailable" }],
   ));
+
+  // Passing only a single receipt (the old workflow.ts bug) ping-pongs back to primary after #2 fails;
+  // passing the full receipt array must escalate cleanly model1 -> model2 -> model3 without ping-pong.
+  const groq120 = { provider: "groq" as const, model: "openai/gpt-oss-120b", apiKey: sentinel };
+  const threeTier = { ...gptOss, fallbacks: [groq120, qwen] };
+  assert.deepEqual(workerRouteForAttempt(threeTier, [
+    { status: "failed", durationMs: 1000, provider: gptOss.provider, model: gptOss.model, reason: "provider_unavailable" },
+    { status: "failed", durationMs: 1000, provider: groq120.provider, model: groq120.model, reason: "provider_unavailable" },
+  ]), qwen);
 });
 
 test("attaches sanitized policyReason on calendar assertion_policy_rejected without leaking raw answer", async context => {
@@ -435,4 +445,18 @@ test("attaches sanitized policyReason on calendar assertion_policy_rejected with
   assert.equal(result.policyReason, "disallowed_api");
   assert.ok(!JSON.stringify(result).includes(sentinel));
   assert.ok(!JSON.stringify(result).includes("eval"));
+});
+
+test('a rate-limited worker waits before the same route is tried again', () => {
+  const route = { provider: 'groq' as const, model: 'openai/gpt-oss-120b', apiKey: 'fake' };
+  const failed = { status: 'failed' as const, durationMs: 1, provider: 'groq', model: route.model, reason: 'provider_unavailable' as const };
+  // A per-minute limit without a hint clears within a minute.
+  assert.equal(workerRetryDelayMs(route, { ...failed, errorCategory: 'rate_limited' }), 60_000);
+  assert.equal(workerRetryDelayMs(route, { ...failed, errorCategory: 'rate_limited', retryAfterMs: 12_500 }), 12_500);
+  assert.equal(workerRetryDelayMs(route, { ...failed, errorCategory: 'rate_limited', retryAfterMs: 120_000 }), 65_000);
+  // Waiting a minute cannot restore a daily quota, and another route has its own limits.
+  assert.equal(workerRetryDelayMs(route, { ...failed, errorCategory: 'quota_exhausted' }), 0);
+  assert.equal(workerRetryDelayMs(route, { ...failed, model: 'openai/gpt-oss-20b', errorCategory: 'rate_limited' }), 0);
+  assert.equal(workerRetryDelayMs(route, { ...failed, reason: 'worker_failed', errorCategory: 'incomplete' }), 0);
+  assert.equal(workerRetryDelayMs(route, undefined), 0);
 });

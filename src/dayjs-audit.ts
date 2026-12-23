@@ -12,7 +12,8 @@ import { dateFnsZones } from './datefns-plan.ts';
 import { runDateFnsProcess } from './datefns-process.ts';
 import type { MutationEvidence, MutationTarget, SuiteResult } from './mutation.ts';
 import { verificationEnv } from './verification-runtime.ts';
-import { runTirion, workerRouteForAttempt, type TirionRoute } from './worker.ts';
+import { addedAssertion, challengerFeedback, distinguishingInputHint } from './challenger-feedback.ts';
+import { runTirion, workerRetryDelayMs, workerRouteForAttempt, type TirionRoute } from './worker.ts';
 import { atomicWrite, capturePatch, digest, isProviderLimit, openRun, runGit, withScratch } from './workflow-store.ts';
 
 export const dayjsOrigin = 'https://github.com/iamkun/dayjs.git';
@@ -718,9 +719,7 @@ export async function runDayjsInvestigation({
           const selectedRoute = workerRouteForAttempt(agents.worker, previousWorkers);
           if (!selectedRoute) { defer('All configured free worker routes unavailable.'); break; }
           const prev = state.challengerAttempts.at(-1);
-          const sameRoute = prev?.worker?.model === selectedRoute.model && prev?.worker?.provider === selectedRoute.provider;
-          const retryWait = sameRoute && prev?.worker?.reason === 'provider_unavailable' && prev.worker.retryAfterMs
-            ? Math.min(prev.worker.retryAfterMs, 65_000) : 0;
+          const retryWait = workerRetryDelayMs(selectedRoute, prev?.worker);
           if (retryWait > 0) {
             await delay(retryWait, undefined, { signal }).catch(err => { if (!signal.aborted) throw err; });
             if (signal.aborted) break;
@@ -728,9 +727,8 @@ export async function runDayjsInvestigation({
           const switchedRoute = selectedRoute.provider !== agents.worker.provider || selectedRoute.model !== agents.worker.model;
           const feedback = prev?.worker?.reason === 'assertion_policy_rejected'
             ? `Previous proposal rejected (${prev.worker.policyReason ?? 'policy'}). Return raw JSON with one valid expect(dayjs...).toBe(...) statement.`
-            : prev?.mutation?.verdict === 'blocked'
-              ? 'Previous assertion did not fail uniquely on the mutated code while passing pristine code.'
-              : '';
+            : '';
+          const earlierMisses = challengerFeedback(state.challengerAttempts);
           const attempt = { attempt: state.challengerAttempts.length + 1 } as typeof state.challengerAttempts[number];
           state.challengerAttempts.push(attempt);
           run.save('challenge', 'local_challenger_started', attempt.attempt);
@@ -753,6 +751,8 @@ export async function runDayjsInvestigation({
                 plugin.name === 'utc' ? 'Note: use dayjs.utc(...).utcOffset(...).utcOffset() for UTC offset boundary assertions.' : '',
                 plugin.name === 'customParseFormat' ? 'Note: use dayjs(str, fmt, true).year() (or .hour()/.isValid()) for parse format assertions.' : '',
                 'Forbidden: eval, require, import, process, Date.now().',
+                distinguishingInputHint,
+                ...earlierMisses,
                 feedback,
               ].filter(Boolean).join('\n\n');
               const res = await runTirion({
@@ -781,6 +781,7 @@ export async function runDayjsInvestigation({
           }
           if (signal.aborted) break;
           if (!patch) { run.save('challenge', 'local_challenger_rejected', attempt.attempt); break; }
+          attempt.assertion = addedAssertion(patch);
           const { evidence: mutation } = await runDayjsMatrix(item, repositoryPath, zones, 'challenger', signal, {
             patch, testName: item.challengerTestName,
           });

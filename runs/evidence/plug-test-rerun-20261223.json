@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "sanitized-plug-test-recovery",
+  "runId": "ad9c6a46-7f49-44eb-8961-1d0124e69450",
+  "target": "vercel/ms",
+  "revision": "4ff48cec099f0514c3e9bbca18706c9c21122bfb",
+  "candidateId": "drop-millisecond",
+  "exitCode": 0,
+  "elapsed": "1m39s",
+  "localFix": {
+    "files": ["src/workflow.ts", "test/worker.test.ts"],
+    "committed": false,
+    "rootCause": "src/workflow.ts:137 passed only the single last worker receipt (state.challengerAttempts.at(-1)?.worker) to workerRouteForAttempt() instead of the full previousWorkers array, causing 2-route ping-pong between openai/gpt-oss-20b and openai/gpt-oss-120b instead of escalating to qwen/qwen3.8-27b.",
+    "fixSummary": "Collect full previousWorkers array in src/workflow.ts and defer cleanly if all configured free routes are unavailable; added 3-tier escalation regression test in test/worker.test.ts.",
+    "tests": "node --test test/worker.test.ts: 19/19 pass; npm test: 116/116 pass"
+  },
+  "priorAttemptDisclosure": {
+    "runDir": "runs/verify-plug-20261223",
+    "exitCode": 1,
+    "elapsed": "55s",
+    "reason": "challenger_attempts_exhausted",
+    "note": "Earlier rerun surfaced the ping-pong bug: attempt 1 (gpt-oss-20b) and attempt 2 (gpt-oss-120b) hit quota_exhausted, and attempt 3 ping-ponged back to gpt-oss-20b instead of escalating to qwen/qwen3.8-27b."
+  },
+  "liveThreeTierFailover": [
+    {
+      "attempt": 1,
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": "failed",
+      "reason": "provider_unavailable",
+      "errorCategory": "quota_exhausted"
+    },
+    {
+      "attempt": 2,
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "status": "failed",
+      "reason": "provider_unavailable",
+      "errorCategory": "quota_exhausted"
+    },
+    {
+      "attempt": 3,
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "effectiveModel": "qwen/qwen3.8-27b",
+      "status": "succeeded",
+      "inputTokens": 5603,
+      "outputTokens": 784,
+      "mutationVerdict": "killed"
+    }
+  ],
+  "recovery": {
+    "kind": "live-workflow-hard-kill",
+    "verified": true,
+    "signal": "SIGKILL",
+    "killPid": 76308,
+    "restartPid": 77195,
+    "killedAt": "2026-12-23T08:28:25.493Z",
+    "completedAt": "2026-12-23T08:29:02.057Z",
+    "completedWorkRepeated": false,
+    "protectedPatchPreserved": true,
+    "completedAfter": [
+      "run_resumed",
+      "held_out_replay_verified",
+      "verifier_accepted_tests"
+    ]
+  },
+  "verdicts": {
+    "heldOut": "killed",
+    "replay": "killed",
+    "verifier": {
+      "decision": "accept-tests",
+      "reason": "assertion_verified",
+      "model": "gemma4:12b-mlx"
+    },
+    "outcome": "tests-improved",
+    "reason": "refactor_quality_evidence_pending"
+  },
+  "actualBilledSpendUsd": 0
+}

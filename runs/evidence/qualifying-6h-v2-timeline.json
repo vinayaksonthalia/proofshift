@@ -1,0 +1,3043 @@
+{
+  "schemaVersion": 1,
+  "note": "Field-allowlisted step-by-step extract of the completed macOS unattended campaign (qualifying-6h-v2-20261223). Raw checkpoints, session IDs, PIDs, transcripts, local paths and credentials stay outside the repository.",
+  "limits": [
+    "All 4 accepted cases passed local checks across 378 official IANA timezones, an independent local Ollama gemma4:12b-mlx verifier, and public SonarCloud Draft PR gates (vinayaksonthalia/dayjs #1-#4, OK, 98.6% LCOV). Because PRs remain open drafts, raw checkpoint outcome stays \"deferred\" and is not rewritten.",
+    "Campaign runtime is 366.6 min (6.11h, campaign_started to campaign_pass_finished); full wall-clock including initial dayjs baseline zone filtering is 377.8 min (6.30h).",
+    "Overlaps Pranjul Linux run (qualifying-6h-linux.json) for ~2h 55m (04:39Z to 07:34Z). Do NOT add hours together; report as two separate continuous runs each over 6 hours.",
+    "Longest campaign gap (70.4 min) was parse-28-49b8bbc9a9 executing full date-fns Node + Chromium timezone/offset-profile suites (baseline + mutant) before failing closed as caught-by-existing-tests."
+  ],
+  "campaignId": "d9089324-65ec-44d5-8a53-7c8dbb3ed6d4",
+  "codeCommit": "252e67a5f2a8dc417d3629b6acccf894e67eb0fc",
+  "environment": "macOS (caffeinate -i, 0 sleep events)",
+  "startedAt": "2026-12-23T01:27:49.680Z",
+  "completedThrough": "2026-12-23T07:34:23.835Z",
+  "durationMinutes": 366.6,
+  "fullWallWithBaselineMinutes": 377.8,
+  "sleepEvents": 0,
+  "coordinatorProcesses": 1,
+  "longestGapBetweenEventsMinutes": 70.4,
+  "longestGapDetail": {
+    "from": "2026-12-23T05:30:17.785Z",
+    "to": "2026-12-23T06:40:40.081Z",
+    "event": "child_completed",
+    "candidateId": "parse-28-49b8bbc9a9",
+    "minutes": 70.4
+  },
+  "plannedCases": 22,
+  "completedCases": 22,
+  "campaignEventCount": 46,
+  "childTimelineEventCount": 230,
+  "totalTimestampedEvents": 276,
+  "results": {
+    "worker-did-not-solve": 17,
+    "accepted-locally-cloud-pr-ok": 4,
+    "caught-by-existing-tests": 1
+  },
+  "events": [
+    {
+      "at": "2026-12-23T01:27:49.680Z",
+      "event": "campaign_started"
+    },
+    {
+      "at": "2026-12-23T01:27:49.698Z",
+      "event": "child_started",
+      "candidateId": "differenceindays-110-4c248a50bb"
+    },
+    {
+      "at": "2026-12-23T01:46:26.143Z",
+      "event": "child_completed",
+      "candidateId": "differenceindays-110-4c248a50bb"
+    },
+    {
+      "at": "2026-12-23T01:46:26.161Z",
+      "event": "child_started",
+      "candidateId": "calendar-23-290ed081df"
+    },
+    {
+      "at": "2026-12-23T01:59:32.175Z",
+      "event": "child_completed",
+      "candidateId": "calendar-23-290ed081df"
+    },
+    {
+      "at": "2026-12-23T01:59:32.188Z",
+      "event": "child_started",
+      "candidateId": "differenceindays-113-23b8906fd7"
+    },
+    {
+      "at": "2026-12-23T02:09:44.754Z",
+      "event": "child_completed",
+      "candidateId": "differenceindays-113-23b8906fd7"
+    },
+    {
+      "at": "2026-12-23T02:09:44.772Z",
+      "event": "child_started",
+      "candidateId": "calendar-22-beaaaf4614"
+    },
+    {
+      "at": "2026-12-23T02:25:20.081Z",
+      "event": "child_completed",
+      "candidateId": "calendar-22-beaaaf4614"
+    },
+    {
+      "at": "2026-12-23T02:25:20.096Z",
+      "event": "child_started",
+      "candidateId": "areintervalsoverlapping-80-97eba8a98c"
+    },
+    {
+      "at": "2026-12-23T02:34:58.318Z",
+      "event": "child_completed",
+      "candidateId": "areintervalsoverlapping-80-97eba8a98c"
+    },
+    {
+      "at": "2026-12-23T02:34:58.335Z",
+      "event": "child_started",
+      "candidateId": "calendar-21-a48a060f9f"
+    },
+    {
+      "at": "2026-12-23T02:48:04.312Z",
+      "event": "child_completed",
+      "candidateId": "calendar-21-a48a060f9f"
+    },
+    {
+      "at": "2026-12-23T02:48:04.329Z",
+      "event": "child_started",
+      "candidateId": "parse-55-e470dfb621"
+    },
+    {
+      "at": "2026-12-23T02:58:00.959Z",
+      "event": "child_completed",
+      "candidateId": "parse-55-e470dfb621"
+    },
+    {
+      "at": "2026-12-23T02:58:00.974Z",
+      "event": "child_started",
+      "candidateId": "calendar-20-81661b38fc"
+    },
+    {
+      "at": "2026-12-23T03:16:07.292Z",
+      "event": "child_completed",
+      "candidateId": "calendar-20-81661b38fc"
+    },
+    {
+      "at": "2026-12-23T03:16:07.310Z",
+      "event": "child_started",
+      "candidateId": "parse-64-3c3e5994c6"
+    },
+    {
+      "at": "2026-12-23T03:26:15.900Z",
+      "event": "child_completed",
+      "candidateId": "parse-64-3c3e5994c6"
+    },
+    {
+      "at": "2026-12-23T03:26:15.916Z",
+      "event": "child_started",
+      "candidateId": "calendar-19-e918578768"
+    },
+    {
+      "at": "2026-12-23T03:41:53.339Z",
+      "event": "child_completed",
+      "candidateId": "calendar-19-e918578768"
+    },
+    {
+      "at": "2026-12-23T03:41:53.357Z",
+      "event": "child_started",
+      "candidateId": "parse-60-4b8ad714ae"
+    },
+    {
+      "at": "2026-12-23T03:51:48.416Z",
+      "event": "child_completed",
+      "candidateId": "parse-60-4b8ad714ae"
+    },
+    {
+      "at": "2026-12-23T03:51:48.433Z",
+      "event": "child_started",
+      "candidateId": "duration-151-f365171fb5"
+    },
+    {
+      "at": "2026-12-23T04:21:02.003Z",
+      "event": "child_completed",
+      "candidateId": "duration-151-f365171fb5"
+    },
+    {
+      "at": "2026-12-23T04:21:02.019Z",
+      "event": "child_started",
+      "candidateId": "parse-60-78915eeda9"
+    },
+    {
+      "at": "2026-12-23T04:31:14.815Z",
+      "event": "child_completed",
+      "candidateId": "parse-60-78915eeda9"
+    },
+    {
+      "at": "2026-12-23T04:31:14.832Z",
+      "event": "child_started",
+      "candidateId": "duration-150-8b6316122e"
+    },
+    {
+      "at": "2026-12-23T05:03:16.802Z",
+      "event": "child_completed",
+      "candidateId": "duration-150-8b6316122e"
+    },
+    {
+      "at": "2026-12-23T05:03:16.821Z",
+      "event": "child_started",
+      "candidateId": "parse-25-53a333fb1d"
+    },
+    {
+      "at": "2026-12-23T05:12:52.185Z",
+      "event": "child_completed",
+      "candidateId": "parse-25-53a333fb1d"
+    },
+    {
+      "at": "2026-12-23T05:12:52.202Z",
+      "event": "child_started",
+      "candidateId": "duration-149-c8312588b5"
+    },
+    {
+      "at": "2026-12-23T05:30:17.770Z",
+      "event": "child_completed",
+      "candidateId": "duration-149-c8312588b5"
+    },
+    {
+      "at": "2026-12-23T05:30:17.785Z",
+      "event": "child_started",
+      "candidateId": "parse-28-49b8bbc9a9"
+    },
+    {
+      "at": "2026-12-23T06:40:40.081Z",
+      "event": "child_completed",
+      "candidateId": "parse-28-49b8bbc9a9"
+    },
+    {
+      "at": "2026-12-23T06:40:40.105Z",
+      "event": "child_started",
+      "candidateId": "utc-89-26d3671884"
+    },
+    {
+      "at": "2026-12-23T06:57:56.262Z",
+      "event": "child_completed",
+      "candidateId": "utc-89-26d3671884"
+    },
+    {
+      "at": "2026-12-23T06:57:56.284Z",
+      "event": "child_started",
+      "candidateId": "roundtonearestminutes-67-7a002c851b"
+    },
+    {
+      "at": "2026-12-23T07:03:21.655Z",
+      "event": "child_completed",
+      "candidateId": "roundtonearestminutes-67-7a002c851b"
+    },
+    {
+      "at": "2026-12-23T07:03:21.672Z",
+      "event": "child_started",
+      "candidateId": "customparseformat-18-056ffb297d"
+    },
+    {
+      "at": "2026-12-23T07:21:11.110Z",
+      "event": "child_completed",
+      "candidateId": "customparseformat-18-056ffb297d"
+    },
+    {
+      "at": "2026-12-23T07:21:11.127Z",
+      "event": "child_started",
+      "candidateId": "roundtonearesthours-72-243019e7e6"
+    },
+    {
+      "at": "2026-12-23T07:27:59.096Z",
+      "event": "child_completed",
+      "candidateId": "roundtonearesthours-72-243019e7e6"
+    },
+    {
+      "at": "2026-12-23T07:27:59.112Z",
+      "event": "child_started",
+      "candidateId": "closestindexto-57-ab7ff0f344"
+    },
+    {
+      "at": "2026-12-23T07:34:23.819Z",
+      "event": "child_completed",
+      "candidateId": "closestindexto-57-ab7ff0f344"
+    },
+    {
+      "at": "2026-12-23T07:34:23.835Z",
+      "event": "campaign_pass_finished"
+    }
+  ],
+  "cases": [
+    {
+      "candidateId": "differenceindays-110-4c248a50bb",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 4911,
+          "outputTokens": 725,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Restored suites must pass",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 4917,
+          "outputTokens": 580,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 4908,
+          "outputTokens": 876,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T01:27:49.717Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T01:27:49.732Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T01:44:17.857Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T01:45:03.622Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T01:45:03.642Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T01:45:21.966Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T01:45:22.006Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T01:45:43.571Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T01:45:43.606Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T01:46:26.086Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T01:46:26.121Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "calendar-23-290ed081df",
+      "target": "dayjs",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 335,
+          "mutant": 335,
+          "restored": 335
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 3425,
+          "outputTokens": 527,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Restored patched suite failed or changed test identities across configured zones.",
+            "timezoneCounts": {
+              "baseline": 335,
+              "challenged": 335,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "assertion_policy_rejected",
+          "policyReason": "disallowed_api",
+          "inputTokens": 3443,
+          "outputTokens": 372
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "assertion_policy_rejected",
+          "policyReason": "disallowed_api",
+          "inputTokens": 3445,
+          "outputTokens": 392
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T01:46:26.182Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T01:46:26.197Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T01:53:48.554Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T01:54:23.837Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T01:54:23.854Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T01:59:28.282Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T01:59:28.311Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T01:59:30.114Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T01:59:30.137Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T01:59:32.133Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T01:59:32.154Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "differenceindays-113-23b8906fd7",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 4861,
+          "outputTokens": 547,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 4863,
+          "outputTokens": 601,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "assertion_policy_rejected",
+          "policyReason": "invalid_datefns_args",
+          "inputTokens": 4854,
+          "outputTokens": 902
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T01:59:32.204Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T01:59:32.218Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T02:07:52.998Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T02:08:36.468Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T02:08:36.486Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T02:08:54.897Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T02:08:54.933Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T02:09:16.435Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T02:09:16.475Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T02:09:44.702Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T02:09:44.733Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "calendar-22-beaaaf4614",
+      "target": "dayjs",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 335,
+          "mutant": 335,
+          "restored": 335
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 3436,
+          "outputTokens": 477,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Restored patched suite failed or changed test identities across configured zones.",
+            "timezoneCounts": {
+              "baseline": 335,
+              "challenged": 335,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 3437,
+          "outputTokens": 83,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Assertion did not fail with a single focused matcher failure across all configured zones.",
+            "timezoneCounts": {
+              "baseline": 335,
+              "challenged": 1
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T02:09:44.789Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T02:09:44.804Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T02:17:07.552Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T02:17:44.365Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T02:17:44.383Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T02:22:49.736Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T02:22:49.765Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T02:22:50.924Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T02:22:50.948Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T02:25:20.042Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T02:25:20.063Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "areintervalsoverlapping-80-97eba8a98c",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 4771,
+          "outputTokens": 492,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 4767,
+          "outputTokens": 331,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T02:25:20.113Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T02:25:20.127Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T02:33:39.799Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T02:34:20.851Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T02:34:20.872Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T02:34:24.186Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T02:34:24.212Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T02:34:41.596Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T02:34:41.635Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T02:34:58.242Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T02:34:58.300Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "calendar-21-a48a060f9f",
+      "target": "dayjs",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 335,
+          "mutant": 335,
+          "restored": 335
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "assertion_policy_rejected",
+          "policyReason": "disallowed_api",
+          "inputTokens": 3448,
+          "outputTokens": 411
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 3439,
+          "outputTokens": 95,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Restored patched suite failed or changed test identities across configured zones.",
+            "timezoneCounts": {
+              "baseline": 335,
+              "challenged": 335,
+              "restored": 1
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T02:34:58.354Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T02:34:58.369Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T02:42:20.299Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T02:42:57.047Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T02:42:57.064Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T02:42:59.794Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T02:42:59.815Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T02:43:00.944Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T02:43:00.964Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T02:48:04.270Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T02:48:04.294Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "parse-55-e470dfb621",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 5627,
+          "outputTokens": 322,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 5616,
+          "outputTokens": 204,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T02:48:04.348Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T02:48:04.363Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T02:56:23.193Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T02:57:17.859Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T02:57:17.879Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T02:57:21.246Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T02:57:21.274Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T02:57:38.485Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T02:57:38.523Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T02:58:00.890Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T02:58:00.939Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "calendar-20-81661b38fc",
+      "target": "dayjs",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 335,
+          "mutant": 335,
+          "restored": 335
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 3460,
+          "outputTokens": 321,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Restored patched suite failed or changed test identities across configured zones.",
+            "timezoneCounts": {
+              "baseline": 335,
+              "challenged": 335,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 3450,
+          "outputTokens": 289,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Restored patched suite failed or changed test identities across configured zones.",
+            "timezoneCounts": {
+              "baseline": 335,
+              "challenged": 335,
+              "restored": 1
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T02:58:00.990Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T02:58:01.005Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T03:05:23.523Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T03:05:59.383Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T03:05:59.399Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T03:11:03.768Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T03:11:03.790Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T03:11:04.938Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T03:11:04.959Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T03:16:07.245Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T03:16:07.270Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "parse-64-3c3e5994c6",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 5501,
+          "outputTokens": 310,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 5499,
+          "outputTokens": 275,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T03:16:07.328Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T03:16:07.343Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T03:24:27.136Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T03:25:21.568Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T03:25:21.589Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T03:25:24.803Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T03:25:24.834Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T03:25:41.928Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T03:25:41.970Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T03:26:15.839Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T03:26:15.880Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "calendar-19-e918578768",
+      "target": "dayjs",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 335,
+          "mutant": 335,
+          "restored": 335
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 3458,
+          "outputTokens": 268,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Assertion did not fail with a single focused matcher failure across all configured zones.",
+            "timezoneCounts": {
+              "baseline": 335,
+              "challenged": 1
+            }
+          }
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 3484,
+          "outputTokens": 494,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Restored patched suite failed or changed test identities across configured zones.",
+            "timezoneCounts": {
+              "baseline": 335,
+              "challenged": 335,
+              "restored": 3
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T03:26:15.937Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T03:26:15.952Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T03:33:39.241Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T03:34:16.836Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T03:34:16.855Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T03:34:18.679Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T03:34:18.700Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T03:36:49.558Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T03:36:49.578Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T03:41:53.291Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T03:41:53.317Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "parse-60-4b8ad714ae",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 5502,
+          "outputTokens": 156,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 5490,
+          "outputTokens": 243,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T03:41:53.377Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T03:41:53.391Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T03:50:14.332Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T03:51:09.053Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T03:51:09.075Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T03:51:12.354Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T03:51:12.383Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T03:51:29.344Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T03:51:29.368Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T03:51:48.353Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T03:51:48.397Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "duration-151-f365171fb5",
+      "target": "dayjs",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "result": "accepted-locally-cloud-pr-ok",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Independent agent accepted local test evidence; Cloud acceptance is pending.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 378,
+          "mutant": 378,
+          "restored": 378
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 3399,
+          "outputTokens": 174,
+          "check": {
+            "verdict": "killed",
+            "timezoneCounts": {
+              "baseline": 378,
+              "challenged": 378,
+              "restored": 378
+            }
+          }
+        }
+      ],
+      "heldOut": {
+        "verdict": "killed",
+        "timezoneCounts": {
+          "challenged": 378
+        }
+      },
+      "replay": {
+        "verdict": "killed",
+        "timezoneCounts": {
+          "baseline": 378,
+          "challenged": 378,
+          "restored": 378
+        }
+      },
+      "verifier": {
+        "decision": "accept-tests",
+        "reason": "local_assertion_verified",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "assertion": "expect(dayjs.duration(-1, 'day').toISOString()).toBe('-P1D');",
+      "cloudVerification": {
+        "prNumber": 1,
+        "prUrl": "https://github.com/vinayaksonthalia/dayjs/pull/1",
+        "headSha": "6c2abfbdef201702feb30186346e9c8d957c3a3f",
+        "analysisId": "58ee9dc1-43d0-4d7b-8c3f-f2c1947cd15b",
+        "taskId": "AaKiBr5oEX0KKf2KHrRF",
+        "gate": "OK",
+        "coverage": "98.6%",
+        "newViolations": 0
+      },
+      "timeline": [
+        {
+          "at": "2026-12-23T03:51:48.454Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T03:51:48.469Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T04:00:06.346Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T04:00:42.517Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T04:00:42.535Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T04:09:10.169Z",
+          "event": "local_witness_verified",
+          "stage": "holdout"
+        },
+        {
+          "at": "2026-12-23T04:12:03.480Z",
+          "event": "local_holdout_verified",
+          "stage": "verify"
+        },
+        {
+          "at": "2026-12-23T04:21:01.964Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "parse-60-78915eeda9",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "rate_limited"
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "qwen/qwen3.8-27b",
+          "status": "failed",
+          "reason": "worker_failed",
+          "errorCategory": "incomplete",
+          "inputTokens": 5765,
+          "outputTokens": 1400
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T04:21:02.037Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T04:21:02.051Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T04:29:25.260Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T04:30:19.782Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T04:30:19.800Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T04:30:23.098Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T04:30:23.130Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T04:31:08.869Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T04:31:08.897Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T04:31:14.765Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T04:31:14.795Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "duration-150-8b6316122e",
+      "target": "dayjs",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "result": "accepted-locally-cloud-pr-ok",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Independent agent accepted local test evidence; Cloud acceptance is pending.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 378,
+          "mutant": 378,
+          "restored": 378
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 3411,
+          "outputTokens": 87,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Assertion did not fail with a single focused matcher failure across all configured zones.",
+            "timezoneCounts": {
+              "baseline": 378,
+              "challenged": 1
+            }
+          }
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 3417,
+          "outputTokens": 324,
+          "check": {
+            "verdict": "killed",
+            "timezoneCounts": {
+              "baseline": 378,
+              "challenged": 378,
+              "restored": 378
+            }
+          }
+        }
+      ],
+      "heldOut": {
+        "verdict": "killed",
+        "timezoneCounts": {
+          "challenged": 378
+        }
+      },
+      "replay": {
+        "verdict": "killed",
+        "timezoneCounts": {
+          "baseline": 378,
+          "challenged": 378,
+          "restored": 378
+        }
+      },
+      "verifier": {
+        "decision": "accept-tests",
+        "reason": "local_assertion_verified",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "assertion": "expect(dayjs.duration({ months: -1 }).toISOString()).toBe('-P1M');",
+      "cloudVerification": {
+        "prNumber": 2,
+        "prUrl": "https://github.com/vinayaksonthalia/dayjs/pull/2",
+        "headSha": "5d5c932aa9b45a3b176edec030e0524bd79f3153",
+        "analysisId": "f0fcb00f-6ba2-40ec-bddb-15d323add7d4",
+        "taskId": "AaKiCJE9EX0KKf2KHrfK",
+        "gate": "OK",
+        "coverage": "98.6%",
+        "newViolations": 0
+      },
+      "timeline": [
+        {
+          "at": "2026-12-23T04:31:14.849Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T04:31:14.863Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T04:39:32.206Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T04:40:08.589Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T04:40:08.605Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T04:40:10.359Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T04:40:10.382Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T04:42:59.417Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T04:42:59.441Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T04:51:25.201Z",
+          "event": "local_witness_verified",
+          "stage": "holdout"
+        },
+        {
+          "at": "2026-12-23T04:54:18.434Z",
+          "event": "local_holdout_verified",
+          "stage": "verify"
+        },
+        {
+          "at": "2026-12-23T05:03:16.770Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "parse-25-53a333fb1d",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "assertion_policy_rejected",
+          "policyReason": "invalid_json",
+          "inputTokens": 5368,
+          "outputTokens": 303
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "failed",
+          "reason": "assertion_policy_rejected",
+          "policyReason": "held_out_overlap",
+          "inputTokens": 5360,
+          "outputTokens": 439
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T05:03:16.840Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T05:03:16.856Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T05:11:44.825Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T05:12:41.457Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T05:12:41.477Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T05:12:45.754Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T05:12:45.784Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T05:12:48.360Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T05:12:48.388Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T05:12:52.135Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T05:12:52.167Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "duration-149-c8312588b5",
+      "target": "dayjs",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 378,
+          "mutant": 378,
+          "restored": 378
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 3390,
+          "outputTokens": 91,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Restored patched suite failed or changed test identities across configured zones.",
+            "timezoneCounts": {
+              "baseline": 378,
+              "challenged": 378,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 3409,
+          "outputTokens": 183,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Assertion did not fail with a single focused matcher failure across all configured zones.",
+            "timezoneCounts": {
+              "baseline": 378,
+              "challenged": 1
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T05:12:52.223Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T05:12:52.238Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T05:21:09.635Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T05:21:46.572Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T05:21:46.587Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T05:21:48.342Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T05:21:48.362Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T05:27:29.916Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T05:27:29.942Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T05:30:17.719Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T05:30:17.742Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "parse-28-49b8bbc9a9",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "caught-by-existing-tests",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Mutation did not pass the unchanged suite.",
+      "survivor": {
+        "verdict": "blocked",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 417,
+          "restored": 1
+        }
+      },
+      "investigator": null,
+      "attempts": [],
+      "timeline": [
+        {
+          "at": "2026-12-23T05:30:17.802Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T05:30:17.818Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T06:40:39.943Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "utc-89-26d3671884",
+      "target": "dayjs",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "result": "accepted-locally-cloud-pr-ok",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Independent agent accepted local test evidence; Cloud acceptance is pending.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 378,
+          "mutant": 378,
+          "restored": 378
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 3405,
+          "outputTokens": 234,
+          "check": {
+            "verdict": "killed",
+            "timezoneCounts": {
+              "baseline": 378,
+              "challenged": 378,
+              "restored": 378
+            }
+          }
+        }
+      ],
+      "heldOut": {
+        "verdict": "killed",
+        "timezoneCounts": {
+          "challenged": 378
+        }
+      },
+      "replay": {
+        "verdict": "killed",
+        "timezoneCounts": {
+          "baseline": 378,
+          "challenged": 378,
+          "restored": 378
+        }
+      },
+      "verifier": {
+        "decision": "accept-tests",
+        "reason": "local_assertion_verified",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "assertion": "expect(dayjs.utc().utcOffset(16).utcOffset()).toBe(960);",
+      "cloudVerification": {
+        "prNumber": 3,
+        "prUrl": "https://github.com/vinayaksonthalia/dayjs/pull/3",
+        "headSha": "8b5488852a19656833e530e0a54b5f538fd18917",
+        "analysisId": "70ad2672-2b93-4283-9b2d-779bf3def2d3",
+        "taskId": "AaKiCL7nxzZoGR8jh2XG",
+        "gate": "OK",
+        "coverage": "98.6%",
+        "newViolations": 0
+      },
+      "timeline": [
+        {
+          "at": "2026-12-23T06:40:40.134Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T06:40:40.154Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T06:45:59.446Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T06:46:31.250Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T06:46:31.270Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T06:51:37.863Z",
+          "event": "local_witness_verified",
+          "stage": "holdout"
+        },
+        {
+          "at": "2026-12-23T06:53:12.338Z",
+          "event": "local_holdout_verified",
+          "stage": "verify"
+        },
+        {
+          "at": "2026-12-23T06:57:56.215Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "roundtonearestminutes-67-7a002c851b",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "failed",
+          "reason": "assertion_policy_rejected",
+          "policyReason": "held_out_overlap",
+          "inputTokens": 4926,
+          "outputTokens": 209
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 4946,
+          "outputTokens": 154,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T06:57:56.317Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T06:57:56.333Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T07:02:29.412Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T07:02:50.245Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T07:02:50.267Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T07:02:52.709Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T07:02:52.736Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T07:02:55.094Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T07:02:55.123Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T07:03:21.593Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T07:03:21.637Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "customparseformat-18-056ffb297d",
+      "target": "dayjs",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "result": "accepted-locally-cloud-pr-ok",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Independent agent accepted local test evidence; Cloud acceptance is pending.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 378,
+          "mutant": 378,
+          "restored": 378
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "status": "succeeded",
+          "inputTokens": 3577,
+          "outputTokens": 153,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Assertion did not fail with a single focused matcher failure across all configured zones.",
+            "timezoneCounts": {
+              "baseline": 378,
+              "challenged": 1
+            }
+          }
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 3578,
+          "outputTokens": 52,
+          "check": {
+            "verdict": "killed",
+            "timezoneCounts": {
+              "baseline": 378,
+              "challenged": 378,
+              "restored": 378
+            }
+          }
+        }
+      ],
+      "heldOut": {
+        "verdict": "killed",
+        "timezoneCounts": {
+          "challenged": 378
+        }
+      },
+      "replay": {
+        "verdict": "killed",
+        "timezoneCounts": {
+          "baseline": 378,
+          "challenged": 378,
+          "restored": 378
+        }
+      },
+      "verifier": {
+        "decision": "accept-tests",
+        "reason": "local_assertion_verified",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "assertion": "expect(dayjs('68', 'YY', true).year()).toBe(2068);",
+      "cloudVerification": {
+        "prNumber": 4,
+        "prUrl": "https://github.com/vinayaksonthalia/dayjs/pull/4",
+        "headSha": "21327945c9b724249addc4f9204d4e8e4f251fda",
+        "analysisId": "89f788c3-64d6-4b2b-a15a-3f4107e019ab",
+        "taskId": "AaKiCHubDimosCo7eak2",
+        "gate": "OK",
+        "coverage": "98.6%",
+        "newViolations": 0
+      },
+      "timeline": [
+        {
+          "at": "2026-12-23T07:03:21.693Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T07:03:21.710Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T07:07:56.032Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T07:08:17.651Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T07:08:17.672Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T07:10:10.110Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T07:10:10.147Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T07:10:11.653Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T07:10:11.677Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T07:14:46.853Z",
+          "event": "local_witness_verified",
+          "stage": "holdout"
+        },
+        {
+          "at": "2026-12-23T07:16:20.989Z",
+          "event": "local_holdout_verified",
+          "stage": "verify"
+        },
+        {
+          "at": "2026-12-23T07:21:11.058Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "roundtonearesthours-72-243019e7e6",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "succeeded",
+          "inputTokens": 4955,
+          "outputTokens": 186,
+          "check": {
+            "verdict": "blocked",
+            "reason": "Challenger did not demonstrate a new matcher failure in configured suites",
+            "timezoneCounts": {
+              "baseline": 1,
+              "mutant": 1,
+              "challenged": 1,
+              "restored": 1
+            }
+          }
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "failed",
+          "reason": "assertion_policy_rejected",
+          "policyReason": "held_out_overlap",
+          "inputTokens": 4957,
+          "outputTokens": 201
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T07:21:11.149Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T07:21:11.165Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T07:27:01.599Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T07:27:34.579Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T07:27:34.605Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T07:27:37.096Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T07:27:37.123Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T07:27:48.505Z",
+          "event": "local_challenger_did_not_kill",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T07:27:48.550Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T07:27:59.051Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T07:27:59.078Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    },
+    {
+      "candidateId": "closestindexto-57-ab7ff0f344",
+      "target": "date-fns",
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "result": "worker-did-not-solve",
+      "recordedOutcome": "deferred",
+      "recordedReason": "Local challenger attempts exhausted.",
+      "survivor": {
+        "verdict": "survived",
+        "timezoneCounts": {
+          "baseline": 439,
+          "mutant": 439,
+          "restored": 1
+        }
+      },
+      "investigator": {
+        "decision": "strengthen",
+        "reason": "relevant_survivor",
+        "provider": "ollama",
+        "model": "gemma4:12b-mlx"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted"
+        },
+        {
+          "attempt": 2,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "failed",
+          "reason": "assertion_policy_rejected",
+          "policyReason": "invalid_args_literal",
+          "inputTokens": 4899,
+          "outputTokens": 346
+        },
+        {
+          "attempt": 3,
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "status": "failed",
+          "reason": "assertion_policy_rejected",
+          "policyReason": "invalid_args_literal",
+          "inputTokens": 4940,
+          "outputTokens": 441
+        }
+      ],
+      "timeline": [
+        {
+          "at": "2026-12-23T07:27:59.133Z",
+          "event": "run_started",
+          "stage": "baseline"
+        },
+        {
+          "at": "2026-12-23T07:27:59.149Z",
+          "event": "local_sonarjs_finding_verified",
+          "stage": "survivor"
+        },
+        {
+          "at": "2026-12-23T07:33:37.936Z",
+          "event": "local_survivor_reproduced",
+          "stage": "investigate"
+        },
+        {
+          "at": "2026-12-23T07:34:05.056Z",
+          "event": "local_investigator_delegated",
+          "stage": "challenge"
+        },
+        {
+          "at": "2026-12-23T07:34:05.088Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T07:34:08.279Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 1
+        },
+        {
+          "at": "2026-12-23T07:34:08.321Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T07:34:11.574Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 2
+        },
+        {
+          "at": "2026-12-23T07:34:11.613Z",
+          "event": "local_challenger_started",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T07:34:23.766Z",
+          "event": "local_challenger_rejected",
+          "stage": "challenge",
+          "attempt": 3
+        },
+        {
+          "at": "2026-12-23T07:34:23.801Z",
+          "event": "local_audit_completed",
+          "stage": "done"
+        }
+      ]
+    }
+  ]
+}

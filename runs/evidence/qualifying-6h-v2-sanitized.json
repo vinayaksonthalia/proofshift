@@ -1,0 +1,240 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "sanitized-campaign-extract",
+  "campaignId": "qualifying-6h-v2-20261223",
+  "repositoryRevision": "252e67a5f2a8dc417d3629b6acccf894e67eb0fc",
+  "startedAt": "2026-12-23T01:27:49.680Z",
+  "updatedAt": "2026-12-23T07:34:23.835Z",
+  "duration": {
+    "campaignElapsedMinutes": 366.6,
+    "campaignElapsedHours": 6.11,
+    "fullWallClockMinutesIncludingBaseline": 377.8,
+    "fullWallClockHoursIncludingBaseline": 6.3,
+    "macOsSleepEvents": 0,
+    "singleContinuousRun": true
+  },
+  "targets": {
+    "date-fns": {
+      "revision": "a9739fb3e5384a810e90d7376446f6d84ecc5029"
+    },
+    "iamkun/dayjs": {
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "passingOfficialIanaZones": {
+        "totalConfigured": 378,
+        "calendar": 335,
+        "duration": 378,
+        "utc": 378,
+        "customParseFormat": 378
+      }
+    }
+  },
+  "summary": {
+    "plannedCandidates": 22,
+    "completedCandidates": 22,
+    "localAcceptTests": 4,
+    "deferredWithoutAcceptance": 18,
+    "cloudPrAcceptance": "pending",
+    "note": "All 22 checkpoints record outcome='deferred' pending SonarQube Cloud PR verification. Local verifier acceptance (verifier.decision='accept-tests') is strictly distinguished from SonarQube Cloud acceptance."
+  },
+  "routingAndFailover": {
+    "policy": "3-tier zero-cost Groq allowlist",
+    "tierOrder": [
+      "groq/openai/gpt-oss-20b",
+      "groq/openai/gpt-oss-120b",
+      "groq/qwen/qwen3.8-27b"
+    ],
+    "attemptsByEffectiveOrRequestedModel": {
+      "groq/openai/gpt-oss-20b": 32,
+      "groq/openai/gpt-oss-120b": 26,
+      "groq/qwen/qwen3.8-27b": 1
+    },
+    "workerStatusCounts": {
+      "succeeded": 31,
+      "failed": 28
+    },
+    "workerReasonCounts": {
+      "succeeded": 31,
+      "provider_unavailable": 17,
+      "assertion_policy_rejected": 10,
+      "worker_failed": 1
+    }
+  },
+  "resourceUsage": {
+    "workerReceiptsWithUsage": 42,
+    "workerInputTokens": 183714,
+    "workerOutputTokens": 15270,
+    "omegaAgentCalls": 25,
+    "omegaAgentModel": "ollama/gemma4:12b-mlx",
+    "omegaInputTokens": 36850,
+    "omegaOutputTokens": 604,
+    "actualBilledSpendUsd": 0,
+    "billingNote": "Free-tier Groq routes and local Ollama only; no paid inference was enabled."
+  },
+  "locallyAcceptedImprovements": [
+    {
+      "candidateId": "duration-151-f365171fb5",
+      "targetId": "dayjs",
+      "plugin": "duration",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "patchSummary": "expect(dayjs.duration(-1, 'day').toISOString()).toBe('-P1D');",
+      "verdicts": {
+        "survivor": "survived",
+        "investigator": "strengthen",
+        "challenger": "killed",
+        "heldOut": "killed",
+        "replay": "killed",
+        "verifier": "accept-tests"
+      },
+      "cloudStatus": "pending",
+      "attempts": [
+        {
+          "attempt": 1,
+          "status": "succeeded",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "inputTokens": 3399,
+          "outputTokens": 174,
+          "durationMs": 2178,
+          "mutationVerdict": "killed"
+        }
+      ]
+    },
+    {
+      "candidateId": "duration-150-8b6316122e",
+      "targetId": "dayjs",
+      "plugin": "duration",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "patchSummary": "expect(dayjs.duration({ months: -1 }).toISOString()).toBe('-P1M');",
+      "verdicts": {
+        "survivor": "survived",
+        "investigator": "strengthen",
+        "challenger": "killed",
+        "heldOut": "killed",
+        "replay": "killed",
+        "verifier": "accept-tests"
+      },
+      "cloudStatus": "pending",
+      "attempts": [
+        {
+          "attempt": 1,
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": null,
+          "durationMs": 1474
+        },
+        {
+          "attempt": 2,
+          "status": "succeeded",
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "inputTokens": 3411,
+          "outputTokens": 87,
+          "durationMs": 1222,
+          "mutationVerdict": "blocked"
+        },
+        {
+          "attempt": 3,
+          "status": "succeeded",
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "inputTokens": 3417,
+          "outputTokens": 324,
+          "durationMs": 1739,
+          "mutationVerdict": "killed"
+        }
+      ]
+    },
+    {
+      "candidateId": "utc-89-26d3671884",
+      "targetId": "dayjs",
+      "plugin": "utc",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "patchSummary": "expect(dayjs.utc().utcOffset(16).utcOffset()).toBe(960);",
+      "verdicts": {
+        "survivor": "survived",
+        "investigator": "strengthen",
+        "challenger": "killed",
+        "heldOut": "killed",
+        "replay": "killed",
+        "verifier": "accept-tests"
+      },
+      "cloudStatus": "pending",
+      "attempts": [
+        {
+          "attempt": 1,
+          "status": "succeeded",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "inputTokens": 3405,
+          "outputTokens": 234,
+          "durationMs": 2436,
+          "mutationVerdict": "killed"
+        }
+      ]
+    },
+    {
+      "candidateId": "customparseformat-18-056ffb297d",
+      "targetId": "dayjs",
+      "plugin": "customParseFormat",
+      "revision": "eafca5bdac745f320844a546011db445d2458af8",
+      "patchSummary": "expect(dayjs('68', 'YY', true).year()).toBe(2068); (isolated module load via jest.resetModules())",
+      "verdicts": {
+        "survivor": "survived",
+        "investigator": "strengthen",
+        "challenger": "killed",
+        "heldOut": "killed",
+        "replay": "killed",
+        "verifier": "accept-tests"
+      },
+      "cloudStatus": "pending",
+      "attempts": [
+        {
+          "attempt": 1,
+          "status": "succeeded",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": "openai/gpt-oss-20b",
+          "inputTokens": 3577,
+          "outputTokens": 153,
+          "durationMs": 21245,
+          "mutationVerdict": "blocked"
+        },
+        {
+          "attempt": 2,
+          "status": "failed",
+          "reason": "provider_unavailable",
+          "errorCategory": "quota_exhausted",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "effectiveModel": null,
+          "durationMs": 1351
+        },
+        {
+          "attempt": 3,
+          "status": "succeeded",
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "effectiveModel": "openai/gpt-oss-120b",
+          "inputTokens": 3578,
+          "outputTokens": 52,
+          "durationMs": 1250,
+          "mutationVerdict": "killed"
+        }
+      ]
+    }
+  ],
+  "priorRunDisclosures": {
+    "datefns-overnight-aggregate": "189.7 min (3h 10m), 68/68 done, 0 accept-tests (53 rate limits).",
+    "datefns-followup-aggregate": "278.1 min (4h 38m), 73/73 done, 0 accept-tests (195 worker_failed, 18 assertion_policy_rejected, 3 blocked).",
+    "falsegreen-nightshift-6h-run": "167.0 min (2h 47m), 20/20 done, 6 accept-tests.",
+    "qualifying-6h-20261223": "Stopped early at 38.1 min (2/24 done, 0 accept-tests) due to Jest 22.4.4 failureDetails compatibility bug; fixed in commit 252e67a before launching qualifying-6h-v2-20261223. 109 excluded candidate IDs tracked in local exhaustion ledger."
+  },
+  "preservation": "Field-allowlisted sanitized extract only. Raw campaign logs, prompts, provider transcripts, local paths, memory stores, and credentials remain strictly outside Git."
+}

@@ -7,7 +7,8 @@ import type { CampaignCandidate } from './campaign.ts';
 import { configureTirionHome } from './cli-config.ts';
 import { buildDateTestPatch } from './date-investigation.ts';
 import { verifyMutation, type MutationEvidence, type MutationTarget } from './mutation.ts';
-import { workerRouteForAttempt, type TirionRoute } from './worker.ts';
+import { addedAssertion, challengerFeedback } from './challenger-feedback.ts';
+import { workerRetryDelayMs, workerRouteForAttempt, type TirionRoute } from './worker.ts';
 import { dateChallengerContext, runDateChallenger } from './workflow-date.ts';
 import { investigatorSource, summarizeMutation } from './agent-evidence.ts';
 import { capturePatch, digest, isProviderLimit, openRun, runGit, withScratch } from './workflow-store.ts';
@@ -126,19 +127,14 @@ export async function runLocalInvestigation({
           if (!selectedRoute) { defer('All configured free worker routes unavailable.'); break; }
           const attempt = { attempt: state.challengerAttempts.length + 1 } as typeof state.challengerAttempts[number];
           const switchedRoute = selectedRoute.provider !== agents.worker.provider || selectedRoute.model !== agents.worker.model;
-          const sameRouteAsPrevious = previousAttempt?.worker &&
-            previousAttempt.worker.provider === selectedRoute.provider &&
-            previousAttempt.worker.model === selectedRoute.model;
-          const waitMs = sameRouteAsPrevious && previousAttempt.worker.reason === 'provider_unavailable' &&
-            typeof previousAttempt.worker.retryAfterMs === 'number' && previousAttempt.worker.retryAfterMs > 0
-            ? Math.min(previousAttempt.worker.retryAfterMs, 65_000)
-            : 0;
+          const waitMs = workerRetryDelayMs(selectedRoute, previousAttempt?.worker);
           if (waitMs > 0) {
             await delay(waitMs, undefined, { signal }).catch(error => {
               if (!signal.aborted) throw error;
             });
             if (signal.aborted) break;
           }
+          const earlierMisses = challengerFeedback(state.challengerAttempts);
           state.challengerAttempts.push(attempt);
           run.save('challenge', 'local_challenger_started', attempt.attempt);
           let patch: string | undefined;
@@ -154,7 +150,7 @@ export async function runLocalInvestigation({
               : undefined;
             patch = await withScratch(repositoryPath, target.revision, async workspacePath => {
               const result = await runDateChallenger({ target, heldOut, challengerTestName, testFunction }, workspacePath, {
-                tirionHome, executable: agents.executable, route: selectedRoute, signal, finding: localFinding, previousPolicyReason,
+                tirionHome, executable: agents.executable, route: selectedRoute, signal, finding: localFinding, previousPolicyReason, earlierMisses,
               });
               attempt.worker = result.worker;
               const routeVerified = !switchedRoute || (
@@ -175,6 +171,7 @@ export async function runLocalInvestigation({
           }
           if (signal.aborted) break;
           if (!patch) { run.save('challenge', 'local_challenger_rejected', attempt.attempt); break; }
+          attempt.assertion = addedAssertion(patch);
           const mutation = await verify({ ...request, challengerPatch: patch, challengerTestName }, { runDir, phase: 'challenger', signal });
           if (signal.aborted) break;
           attempt.mutation = mutation;
