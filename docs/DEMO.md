@@ -20,10 +20,10 @@ Target length **2:45** (the hackathon limit is 3 minutes). The video must show t
 
 ## Pull-the-plug command
 
-This is the live version, on a pinned `vercel/ms` clone:
+This is the live version, on a pinned `vercel/ms` clone. Make the clone first with the two `git` commands in [the README](../README.md#investigate-a-real-finding), and keep it inside this repository:
 
 ```sh
-npm run demo:plug-test -- --repo ../falsegreen-ms --candidate drop-millisecond --run runs/demo-plug
+npm run demo:plug-test -- --repo runs/target/ms --candidate drop-millisecond --run runs/demo-plug
 ```
 
 If no model is available, `npm run verify:checkpoint` runs the same kind of crash and resume with a scripted model. Say on screen that the model is scripted.
