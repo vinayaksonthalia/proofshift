@@ -1,0 +1,6 @@
+# Allow only what the demo needs, so keys and private runs never enter the image.
+*
+!package.json
+!package-lock.json
+!scripts
+!runs/evidence

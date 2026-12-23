@@ -46,6 +46,24 @@ restartPid 77195  →  run_resumed → held_out_replay_verified → verifier_acc
 
 The agents propose and review. FalseGreen's own code runs the tests: a new test must pass on the original code and fail at the intended assertion on the changed code. Each step is checkpointed, so a stopped run resumes from its last saved step.
 
+## Try it with Docker
+
+You need only Git and Docker. No keys, no accounts, and no model calls:
+
+```sh
+git clone https://github.com/vinayaksonthalia/proofshift.git
+cd proofshift
+docker compose run --rm try-it
+```
+
+The first run builds the image, which takes a minute or two. The demo then runs in seconds, with networking turned off:
+
+1. **A real missed bug.** It removes one line from Day.js. All `30` of its duration tests still pass. Then it adds the test from [our draft PR](https://github.com/vinayaksonthalia/dayjs/pull/1), which fails on the bug and passes on the original code.
+2. **Pull the plug.** It kills a run with a real `SIGKILL` and resumes it in a fresh process. The model is scripted.
+3. **The evidence.** It checks all `14` files in `runs/evidence/` offline.
+
+This replays a recorded find. To run the agents on a new case, see [Investigate a real finding](#investigate-a-real-finding).
+
 ## Try it locally
 
 Use Node.js 22.18 or later and Git on macOS or Linux.
