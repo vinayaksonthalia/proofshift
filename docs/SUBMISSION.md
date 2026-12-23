@@ -15,7 +15,7 @@ FalseGreen is an overnight test-strengthening team. An Omega investigator starts
 - The offline smoke test is independently reproducible with `npm run verify:checkpoint`.
 
 - The date-library campaign covers date-fns and eight day.js plugins at pinned revisions. It keeps a candidate only when the library's own tests miss the change and two independent checks catch it, then verifies each new test in up to 378 timezones. Its findings come from Sonar's `eslint-plugin-sonarjs` rules run locally, so accepted results are local evidence with Cloud acceptance pending. [How it works](../README.md#test-date-libraries-across-timezones)
-- **Pending:** the timestamped log and results of the unattended six-hour campaign. No six-hour result is claimed until that log is added.
+- One unattended campaign ran for 6 hours 43 minutes on December 23, 2026 (04:39 to 11:22 UTC) in a single process and completed 20 of its 47 planned cases. The verifier accepted five day.js tests. Of the rest, the library's own tests already caught four, the agents declined six, and Tirion did not solve five, each of which hit the free Groq limit at least once. The accepted tests are local evidence with Cloud acceptance pending. See the [timestamped log](../runs/evidence/qualifying-6h-linux.json).
 
 The tracked receipts are field-allowlisted extracts. Raw runs and provider sessions stay local.
 
