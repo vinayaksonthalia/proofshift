@@ -1,4 +1,4 @@
-import type { MutationEvidence } from './mutation.ts';
+import type { MutationEvidence, SuiteResult } from './mutation.ts';
 
 const maxAssertionLength = 400;
 
@@ -13,30 +13,35 @@ export function addedAssertion(patch: string): string | undefined {
   return line?.slice(1).trim().slice(0, maxAssertionLength);
 }
 
+const passed = (result: SuiteResult) => result.status === 'passed';
+/** Runs without a focused test name record a failing assertion as an error with a failed test. */
+const failedATest = (result: SuiteResult) => result.status === 'assertion-failure' || (result.status === 'error' && result.failedTests > 0);
+
+function describeMiss({ challenged = [], restored = [] }: MutationEvidence['phaseResults']): string {
+  const uneven = [
+    challenged.some(failedATest) ? challenged.find(passed) : undefined,
+    restored.some(passed) ? restored.find(failedATest) : undefined,
+  ].find(result => result !== undefined);
+  if (uneven) {
+    return `gave a different result in ${uneven.name} than elsewhere, so it depends on the environment. Give every date an explicit UTC offset or zone, and expect what the original code returns.`;
+  }
+  const missed = challenged.some(passed);
+  if (restored.some(failedATest)) {
+    return missed
+      ? 'failed on the original code but passed on the changed code: its expected value describes the changed code. Keep a distinguishing input and expect the original result.'
+      : 'failed on the original code, so its expected value is wrong. Recompute it from the original source.';
+  }
+  if (missed && restored.length && restored.every(passed)) {
+    return 'passed on both the original and the changed code, so it cannot detect the change. Use a different input where the two versions disagree.';
+  }
+  if (missed) {
+    return 'passed on the changed code, so it cannot detect the change. Either the input does not separate the versions, or the expected value describes the changed code. Expect what the original code returns.';
+  }
+  return 'did not fail cleanly on the changed code while passing on the original code. Use one simple assertion that throws no other error.';
+}
+
 /** Describes earlier misses using only the worker's own assertions and their recorded results. */
 export function challengerFeedback(attempts: readonly { assertion?: string; mutation?: MutationEvidence }[]): string[] {
-  return attempts.flatMap(({ assertion, mutation }) => {
-    if (!assertion || !mutation) return [];
-    const { challenged = [], restored = [] } = mutation.phaseResults;
-    const quoted = JSON.stringify(assertion);
-    const missed = challenged.some(result => result.status === 'passed');
-    const failedOriginal = restored.some(result => result.status === 'assertion-failure');
-    const missedIn = challenged.find(result => result.status === 'passed')?.name.replace(/^timezone-/, '');
-    if (missed && challenged.some(result => result.status === 'assertion-failure')) {
-      return [`Earlier attempt ${quoted} detects the change only in some timezones; it missed it in ${missedIn}. Make it independent of the local timezone: give every date an explicit UTC offset such as a trailing Z.`];
-    }
-    if (missed && failedOriginal) {
-      return [`Earlier attempt ${quoted} failed on the original code but passed on the changed code: its expected value describes the changed code. Keep a distinguishing input and expect the original result.`];
-    }
-    if (missed && restored.length) {
-      return [`Earlier attempt ${quoted} passed on both the original and the changed code, so it cannot detect the change. Use a different input where the two versions disagree.`];
-    }
-    if (missed) {
-      return [`Earlier attempt ${quoted} passed on the changed code, so it cannot detect the change. Either the input does not separate the versions, or the expected value describes the changed code. The expected value must be what the original code returns.`];
-    }
-    if (failedOriginal) {
-      return [`Earlier attempt ${quoted} failed on the original code, so its expected value is wrong. Recompute it from the original source.`];
-    }
-    return [];
-  });
+  return attempts.flatMap(({ assertion, mutation }) =>
+    assertion && mutation ? [`Earlier attempt ${JSON.stringify(assertion)} ${describeMiss(mutation.phaseResults)}`] : []);
 }
